@@ -28,11 +28,13 @@ class LeafTests(SystemTests):
   fields={}
   for f in cfg['fields']['airport']:
    if f.get('required'):fields[f['key']]=(f.get('options') or [{'en':'test'}])[0]['en'] if f['type']=='select' else 'test'
+  self.assertEqual(self.call(donor,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'airport','quantity':1,'all':False})[0],200)
   req={'requestId':str(uuid.uuid4()),'category':'airport','itemId':item['id'],'fields':fields}
-  st,res=self.call(donor,'/api/requests','POST',req);self.assertEqual(st,201,res);self.assertEqual(res['donor']['entitlements']['airport']['redeemed'],0)
+  st,res=self.call(donor,'/api/requests','POST',req);self.assertEqual(st,201,res);self.assertEqual(res['donor']['entitlements']['airport']['redeemed'],0);self.assertEqual(res['fields']['quantity']['value'],'3');self.assertEqual(res['fields']['stPoints']['value'],'3000');self.assertEqual(res['donor']['entitlements']['airport']['remaining'],0)
+  self.assertEqual(self.call(donor,'/api/requests','POST',req)[0],200)
+  self.assertEqual(self.call(donor,'/api/requests','POST',dict(req,requestId=str(uuid.uuid4())))[0],409)
   self.assertEqual(self.call(admin,'/api/requests','PATCH',{'id':req['requestId'],'status':'complete'})[0],200)
-  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],1)
-  self.assertEqual(self.call(donor,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'airport','quantity':3,'all':True})[0],200)
-  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],1);self.assertEqual(d['entitlements']['airport']['remaining'],0)
-  self.stop();self.start();self.assertEqual(self.call(donor,'/api/profile')[1]['donor']['entitlements']['airport']['redeemed'],1)
+  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],3)
+  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],3);self.assertEqual(d['entitlements']['airport']['remaining'],0)
+  self.stop();self.start();self.assertEqual(self.call(donor,'/api/profile')[1]['donor']['entitlements']['airport']['redeemed'],3)
 if __name__=='__main__':unittest.main(defaultTest='LeafTests.test_leaf')
