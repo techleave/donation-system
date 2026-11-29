@@ -60,6 +60,21 @@ final class Auth {
         e.getResponseHeaders().set("Set-Cookie",cookieName(e)+"="+token+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"+(origin.startsWith("https://")?"; Secure":""));
         return Application.map("user",Application.map("id",a.get("id"),"email",email,"role",a.get("role")));
     }
+    Map<String,Object> changePassword(HttpExchange e,Map<String,Object> user,Map<String,Object> body)throws Exception{
+        sameOrigin(e);if(user==null)throw new Application.Failure(401,"Sign in required");
+        int minimum=admin(user)?12:8;
+        String current=Application.string(body,"currentPassword"),next=Application.string(body,"newPassword"),confirmation=Application.string(body,"confirmPassword");
+        Validation.require(current.length()<=256&&next.length()>=minimum&&next.length()<=128&&!next.isBlank(),"新密碼須為 "+minimum+" 至 128 個字元 / Use a new password of "+minimum+"–128 characters");
+        Validation.require(next.equals(confirmation),"兩次輸入的新密碼不相同 / The new passwords do not match");
+        String key="password:"+user.get("id");long now=System.currentTimeMillis();var attempt=attempts.get(key);
+        if(attempt!=null&&attempt[1]>now&&attempt[0]>=5)throw new Application.Failure(429,"Too many attempts. Try again in 15 minutes.");
+        var account=store.one("SELECT password_hash FROM accounts WHERE id=?",user.get("id"));
+        if(account==null||!check(current,(String)account.get("password_hash"))){attempts.put(key,new long[]{attempt!=null&&attempt[1]>now?attempt[0]+1:1,now+900000});throw new Application.Failure(400,"目前密碼不正確 / The current password is incorrect");}
+        Validation.require(!next.equals(current),"新密碼須與目前密碼不同 / Choose a different new password");
+        String passwordHash=hash(next),currentToken=token(e);
+        store.transaction(()->{store.update("UPDATE accounts SET password_hash=? WHERE id=?",passwordHash,user.get("id"));store.update("DELETE FROM sessions WHERE account_id=? AND token_hash<>?",user.get("id"),digest(currentToken));return null;});
+        attempts.remove(key);return Application.map("ok",true);
+    }
     Map<String,Object> fork(HttpExchange e,Map<String,Object> user,Map<String,Object> body)throws Exception{
         sameOrigin(e);String next=Application.string(body,"nextTab");if(!next.matches("[0-9a-f-]{36}")||next.equals(tab(e)))throw new Application.Failure(400,"Invalid new tab context");
         if(user==null)return Application.map("ok",true);
@@ -76,6 +91,7 @@ final class Auth {
             store.update("DELETE FROM sessions WHERE account_id=?",id);store.update("UPDATE donors SET user_id=? WHERE id=?",id,d.get("id"));return null;});return Application.map("email",d.get("email"),"password",password);
     }
 }
+
 
 
 

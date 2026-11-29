@@ -105,6 +105,7 @@ public final class Application {
         var p=params(e);var user=auth.user(e);
         if(path.equals("/api/auth/login")&&method.equals("POST")){json(e,200,auth.login(e,bodyJson(e)));return;}
         if(path.equals("/api/auth/fork")&&method.equals("POST")){json(e,200,auth.fork(e,user,bodyJson(e)));return;}
+        if(path.equals("/api/auth/password")&&method.equals("POST")){json(e,200,auth.changePassword(e,user,bodyJson(e)));return;}
         if(path.equals("/api/auth/me")&&method.equals("GET")){json(e,200,map("user",user));return;}
         if(path.equals("/api/accounts")&&method.equals("POST")){admin(e,user,true);json(e,200,auth.provision(bodyJson(e)));return;}
         if(path.equals("/api/admin/import-site-data")&&method.equals("POST")){admin(e,user,true);json(e,200,new Migration(store).importData(bodyJson(e)));return;}
