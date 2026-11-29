@@ -218,7 +218,8 @@ public final class Application {
         String addressFromFields="";if(!LeafRules.isLeaf(category))for(Object raw:list(object(cfg.get("fields")).get(category))){var f=object(raw);if(deliveryAddressField(f)&&!"description".equals(f.get("type"))){var saved=fields.get(string(f,"key"));if(saved instanceof Map){String candidate=postalAddress(object(saved).get("value"));if(!candidate.isBlank()){addressFromFields=candidate;break;}}}}
         String deliveryAddress=category.equals("card")?postalAddress(submitted.getOrDefault("address",string(donor,"address"))):addressFromFields;
         if(category.equals("card")){Validation.require(!deliveryAddress.isBlank(),"請填寫郵寄地址 / Enter a delivery address");fields.put("address",field("郵寄地址","Delivery address",deliveryAddress));}
-        int quantity=LeafRules.isLeaf(category)?LeafRules.validate(submitted,fields,(String)donor.get("id"),store):1;
+        int quantity=1;
+        if(LeafRules.isLeaf(category)){LeafRules.validate(submitted,fields,(String)donor.get("id"),store);var available=object(object(donations.summary(donor.get("id")).get("entitlements")).get(category));long remaining=((Number)available.get("remaining")).longValue();if(remaining<1)throw new Failure(409,"此項權益暫無可兌換額度 / No available allowance for this reward");quantity=Math.toIntExact(remaining);}
         if(category.equals("tree")){try{double n=Double.parseDouble(string(submitted,"leaves"));Validation.require(Double.isFinite(n)&&n==Math.rint(n)&&n>=1&&n<=10000,"Choose a whole number of trees");quantity=(int)n;}catch(NumberFormatException ex){throw new Failure(400,"Choose a whole number of trees");}
             fields.put("leaves",field("種樹數量","Number of trees",String.valueOf(quantity)));}
         fields.put("quantity",field("使用此項權益次數","Allowance used for this reward",String.valueOf(quantity)));

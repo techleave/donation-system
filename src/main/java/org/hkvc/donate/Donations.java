@@ -47,16 +47,16 @@ final class Donations {
         return 1; // Historical requests without a quantity represent one redemption.
     }
     Map<String,Object> summary(Object id)throws Exception{
-        long total=total(id);var donor=store.one("SELECT points FROM donors WHERE id=?",id);long awarded=donor==null?0:Math.max(0,((Number)donor.get("points")).longValue());long points=total/500000*1000+awarded,units=points/1000;var used=new HashMap<String,Long>();
-        for(var r:store.all("SELECT category,fields FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected','forfeited')",id)){
+        long total=total(id);var donor=store.one("SELECT points FROM donors WHERE id=?",id);long awarded=donor==null?0:Math.max(0,((Number)donor.get("points")).longValue());long points=total/500000*1000+awarded,units=points/1000;var used=new HashMap<String,Long>();var redeemedCounts=new HashMap<String,Long>();
+        for(var r:store.all("SELECT category,fields,status FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected','forfeited')",id)){
             String category=(String)r.get("category");var fields=object(JSON.readValue((String)r.get("fields"),Map.class));
-            used.merge(category,quantity(fields,category),Long::sum);
+            used.merge(category,quantity(fields,category),Long::sum);if(List.of("approved","complete").contains(r.get("status")))redeemedCounts.merge(category,quantity(fields,category),Long::sum);
         }
         var rewards=new LinkedHashMap<String,Object>();
         var categoryIds=new LinkedHashSet<String>(Validation.CATEGORIES);var content=store.one("SELECT published FROM site_content WHERE id=1");if(content!=null){var config=object(JSON.readValue((String)content.get("published"),Map.class));for(Object raw:list(config.get("categories"))){String category=string(object(raw),"id");if(Validation.validCategory(category))categoryIds.add(category);}}categoryIds.addAll(used.keySet());
         for(var f:store.all("SELECT category,SUM(quantity) AS quantity FROM reward_forfeitures WHERE donor_id=? GROUP BY category",id))used.merge((String)f.get("category"),((Number)f.get("quantity")).longValue(),Long::sum);
         for(String category:categoryIds){long earned=category.equals("ticket")?(points>=10000?2:points>=1000?1:0):units;
-            if(guidedCategory(category))earned=total/500000;if(category.equals("gifta94a1d5bd0014b7fa00ebe992bf7016c")){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"remaining",Math.max(0,earned-redeemed)));}
+            if(guidedCategory(category))earned=total/500000;if(category.equals("gifta94a1d5bd0014b7fa00ebe992bf7016c")){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"redeemed",redeemedCounts.getOrDefault(category,0L),"remaining",Math.max(0,earned-redeemed)));}
         return map("cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
     }
     static boolean guidedCategory(String category){return List.of("tree","airport","card","gift66e7d1f75cda4ddd93ef092ecfa59178").contains(category);}
@@ -92,6 +92,7 @@ final class Donations {
         return rows;
     }
 }
+
 
 
 

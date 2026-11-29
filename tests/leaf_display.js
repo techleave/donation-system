@@ -1,0 +1,12 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync(require('path').join(__dirname,'../lib/portal.html'),'utf8');
+const names=['isLeaf','allowanceText','leafAvailability','visibleRequestFields','leafForm'];
+const code=names.map(name=>html.split('\n').find(x=>x.startsWith('function '+name+'('))).join('\n');
+const c={state:{lang:'zh',drafts:{}},LEAF_CATEGORY:'gift66e7d1f75cda4ddd93ef092ecfa59178',allowance:()=>({remaining:4,used:3,earned:7,redeemed:2}),esc:x=>x};vm.createContext(c);vm.runInContext(code,c);
+assert.equal(vm.runInContext('allowanceText(LEAF_CATEGORY)',c),'可兌換');
+assert.equal(vm.runInContext("allowanceText('tree')",c),'可兌換 4 次');
+assert.equal(vm.runInContext("allowanceText('airport')",c),'可兌換 4 次 · 已兌換 2,000 ST 積分 · 每次 1,000 ST 積分');
+const form=vm.runInContext('leafForm()',c);assert(!/leafQuantity|leafLayout|leaf-quantity|leaf-layout/.test(form));assert(form.includes('親自聯絡'));
+assert.equal(vm.runInContext("visibleRequestFields({type:LEAF_CATEGORY,fields:{quantity:{value:4},leafLayout:{value:'4 leaves'},leafName:{value:'Pat'}}}).length",c),1);
+c.state.lang='en';assert.equal(vm.runInContext('allowanceText(LEAF_CATEGORY)',c),'Available to redeem');
+console.log('Leaf form, private quantity, bilingual availability and ST point labels passed.');
