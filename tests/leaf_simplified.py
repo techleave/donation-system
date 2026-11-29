@@ -9,7 +9,8 @@ class LeafTests(SystemTests):
   cfg['categories'].append({'id':LEAF,'enabled':True,'icon':'♪','order':10});cfg['fields'][LEAF]=[]
   self.assertEqual(self.call(admin,'/api/config','POST',{'config':cfg,'revision':config['revision'],'action':'publish'})[0],200)
   st,res=self.call(admin,'/api/donors','POST',{'englishName':'Leaf Tester','chineseName':'','email':'leaf@example.com','phone':'12345678','prefix':''});self.assertEqual(st,201,res);d=res['donor'];did=d['id']
-  st,res=self.call(admin,'/api/donors/donations','POST',{'donorId':did,'entryId':str(uuid.uuid4()),'revision':d['revision'],'cumulativeDonation':20000,'donationDate':'2026-11-29'});self.assertEqual(st,200,res)
+  for total in [5000,10000,15000,20000]:
+   st,res=self.call(admin,'/api/donors/donations','POST',{'donorId':did,'entryId':str(uuid.uuid4()),'revision':d['revision'],'cumulativeDonation':total,'donationDate':'2026-11-29'});self.assertEqual(st,200,res);d=res['donor']
   creds=self.call(admin,'/api/accounts','POST',{'donorId':did})[1];self.assertEqual(self.call(donor,'/api/auth/login','POST',creds)[0],200)
   op={'requestId':str(uuid.uuid4()),'category':LEAF,'fields':{'leafMode':'en','leafName':'Pat Chan','leafQuantity':'1','leafLayout':'larger'}}
   st,res=self.call(donor,'/api/requests','POST',op);self.assertEqual(st,201,res)

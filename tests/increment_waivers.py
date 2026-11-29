@@ -12,18 +12,18 @@ class IncrementWaiverTests(SystemTests):
   creds=self.call(admin,'/api/accounts','POST',{'donorId':did})[1];self.assertEqual(self.call(donor,'/api/auth/login','POST',creds)[0],200)
   self.assertEqual(self.call(donor,'/api/profile')[1]['donor']['cumulativeDonation'],20000)
   self.assertEqual(upload(20000,'2026-11-01')[1]['addedDonation'],0)
-  op={'requestId':str(uuid.uuid4()),'category':'tree','quantity':4,'all':True}
+  op={'requestId':str(uuid.uuid4()),'category':'tree','quantity':1,'all':True}
   st,res=self.call(donor,'/api/rewards/forfeit','POST',op);self.assertEqual(st,200,res)
   self.assertEqual(res['donor']['entitlements']['tree']['remaining'],0)
-  self.assertEqual(res['donor']['entitlements']['airport']['remaining'],4)
+  self.assertEqual(res['donor']['entitlements']['airport']['remaining'],1)
   self.assertEqual(self.call(donor,'/api/rewards/forfeit','POST',op)[0],200)
   path='/api/donors/forfeitures?id='+did
   self.assertEqual(self.call(donor,path)[0],403)
-  history=self.call(admin,path)[1]['records'];self.assertEqual(len(history),1);self.assertEqual(history[0]['quantity'],4);stamp=history[0]['created_at']
+  history=self.call(admin,path)[1]['records'];self.assertEqual(len(history),1);self.assertEqual(history[0]['quantity'],1);stamp=history[0]['created_at']
   self.assertEqual(upload(4999,'2026-11-02')[1]['addedDonation'],4999)
   d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],24999);self.assertEqual(d['entitlements']['tree']['remaining'],0)
   self.assertEqual(upload(1,'2026-11-03')[1]['addedDonation'],1)
-  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],25000);self.assertEqual(d['entitlements']['tree']['remaining'],1)
+  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],25000);self.assertEqual(d['entitlements']['tree']['remaining'],0)
   # Donation arriving after confirmation was opened must not silently waive a stale quantity.
   stale={'requestId':str(uuid.uuid4()),'category':'airport','quantity':4,'all':True}
   self.assertEqual(self.call(donor,'/api/rewards/forfeit','POST',stale)[0],409)
@@ -47,6 +47,6 @@ class IncrementWaiverTests(SystemTests):
   self.assertEqual(len(self.call(admin,path)[1]['records']),2)
   self.stop();self.start()
   self.assertEqual([x for x in self.call(admin,path)[1]['records'] if x['category']=='tree'][0]['created_at'],stamp)
-  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],35000);self.assertEqual(d['entitlements']['tree']['remaining'],3)
+  d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],35000);self.assertEqual(d['entitlements']['tree']['remaining'],2)
   self.assertEqual(upload(20000,'2026-11-01')[1]['addedDonation'],0)
 if __name__=='__main__':unittest.main(defaultTest='IncrementWaiverTests.test_increment_waiver')

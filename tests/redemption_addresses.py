@@ -6,7 +6,8 @@ class AddressTests(SystemTests):
   self.assertEqual(self.call(admin,'/api/auth/login','POST',{'email':'admin@example.com','password':PASSWORD})[0],200)
   def add(email,address,client):
    st,res=self.call(admin,'/api/donors','POST',{'englishName':'Address Tester','chineseName':'','email':email,'phone':'12345678','prefix':'','address':address});self.assertEqual(st,201,res);d=res['donor']
-   self.assertEqual(self.call(admin,'/api/donors/donations','POST',{'donorId':d['id'],'entryId':str(uuid.uuid4()),'revision':d['revision'],'cumulativeDonation':20000,'donationDate':'2026-11-29'})[0],200)
+   for total in [5000,10000,15000,20000]:
+    st,res=self.call(admin,'/api/donors/donations','POST',{'donorId':d['id'],'entryId':str(uuid.uuid4()),'revision':d['revision'],'cumulativeDonation':total,'donationDate':'2026-11-29'});self.assertEqual(st,200,res);d=res['donor']
    creds=self.call(admin,'/api/accounts','POST',{'donorId':d['id']})[1];self.assertEqual(self.call(client,'/api/auth/login','POST',creds)[0],200);return d['id']
   did=add('address@example.com','Original address A',user)
   cfg=self.call(admin,'/api/config?admin=1')[1];config=cfg['draft'];config['fields']['card']=[];config['items']=[i for i in config['items'] if i['category']!='card'];config['fields']['tree']=[{'key':'shippingAddress','type':'textarea','required':True,'label':{'zh':'郵寄地址','en':'Delivery address'}}]

@@ -47,7 +47,7 @@ final class DonorImport {
    long after=before+(repeated?0:initial);Validation.require(after<=100000000000L,"Cumulative donation exceeds limit at row "+(r+1));
    if(old==null&&total>=0&&after<500000){skipped++;continue;}
    if(old==null)newCount++;else updated++;if(repeated)duplicate++;if(after>before){donationUpdates++;increase+=after-before;}
-   plans.add(map("id",donorId,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newAllowances",after/500000-before/500000));
+   plans.add(map("id",donorId,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newAllowances",!repeated&&initial>=500000?1:0));
   }
   var result=map("total",raw.size()-1,"added",newCount,"updated",updated,"skippedBelowMinimum",skipped,"skippedMissingIdentity",missing,"duplicates",duplicate,"donationUpdates",donationUpdates,"skippedLower",0,"unchangedDonations",plans.size()-donationUpdates,"addedDonation",java.math.BigDecimal.valueOf(increase,2));
   result.put("preview",plans.stream().limit(20).map(p->map("englishName",p.get("englishName"),"chineseName",p.get("chineseName"),"phone",p.get("phone"),"email",p.get("email"),"address",p.get("address"),"donationMinor",p.get("donationMinor"),"additionalMinor",p.get("additionalMinor"),"donationDate",p.get("donationDate"),"newAllowances",p.get("newAllowances"))).toList());
