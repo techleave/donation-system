@@ -54,6 +54,8 @@ final class Auth {
         var a=store.one("SELECT a.* FROM accounts a LEFT JOIN donors d ON d.id=a.donor_id WHERE (a.role='admin' AND a.email=?) OR (a.role='donor' AND d.email=?)",email,email);
         boolean valid=check(password,a==null?"0".repeat(32)+":"+"0".repeat(128):(String)a.get("password_hash"));
         if(a==null||!valid){attempts.put(ip,new long[]{attempt!=null&&attempt[1]>now?attempt[0]+1:1,now+900000});if(attempts.size()>10000)attempts.values().removeIf(v->v[1]<now);throw new Application.Failure(401,"Invalid email or password");}
+        String portal=Application.string(body,"portal");Validation.require(portal.isBlank()||List.of("admin","donor").contains(portal),"Invalid login portal");
+        if(!portal.isBlank()&&!portal.equals(a.get("role")))throw new Application.Failure(403,portal.equals("admin")?"此為管理員登入入口，請使用管理員帳號；用戶請前往用戶登入。 / Use an administrator account here. Donors should use donor sign in.":"此為用戶登入入口，管理員請前往管理員登入。 / This is donor sign in. Administrators should use administrator sign in.");
         attempts.remove(ip);String token=HexFormat.of().formatHex(random(32));store.update("DELETE FROM sessions WHERE expires_at<=?",now);store.update("INSERT INTO sessions VALUES (?,?,?)",digest(token),a.get("id"),now+7*86400000L);
         e.getResponseHeaders().set("Set-Cookie",cookieName(e)+"="+token+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800"+(origin.startsWith("https://")?"; Secure":""));
         return Application.map("user",Application.map("id",a.get("id"),"email",email,"role",a.get("role")));
@@ -74,6 +76,7 @@ final class Auth {
             store.update("DELETE FROM sessions WHERE account_id=?",id);store.update("UPDATE donors SET user_id=? WHERE id=?",id,d.get("id"));return null;});return Application.map("email",d.get("email"),"password",password);
     }
 }
+
 
 
 
