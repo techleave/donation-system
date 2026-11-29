@@ -23,8 +23,9 @@ final class DonorImport {
  Map<String,Object> run(Map<String,Object> body,boolean apply)throws Exception{
   String csv=body.get("xlsx") instanceof String?xlsx((String)body.get("xlsx")):string(body,"csv");
   var raw=Validation.csv(csv);var h=raw.get(0);
+  var canonical=new ArrayList<String>();for(int i=1;i<raw.size();i++)canonical.add(JSON.writeValueAsString(raw.get(i).stream().map(String::trim).toList()));Collections.sort(canonical);String batch=id(JSON.writeValueAsString(h)+JSON.writeValueAsString(canonical));
   int name=column(h,"姓名","name","fullname","englishfullname","englishname","英文姓名","英文全名"),chinese=column(h,"中文姓名","中文全名","chinesefullname","chinesename"),prefix=column(h,"prefix","title","sal","salutation","稱謂","称谓"),phone=column(h,"電話","电话","phone","telephone","tel","mobile","contactnumber","contactno"),email=column(h,"郵箱","邮箱","電郵","電子郵件","email","emailaddress"),address=column(h,"個人地址","个人地址","郵寄地址","地址","address","personaladdress","deliveryaddress");
-  int total=column(h,"捐款總額hkd","捐款总额hkd","捐款總額","捐款总额","累計捐款","累计捐款","累計捐款總額","累计捐款总额","cumulativedonation","cumulativedonationhkd","totaldonation","totaldonated"),date=column(h,"最新捐款日期","捐款日期","donationdate","lastdonationdate","donatedon","date");
+  int total=column(h,"本次捐款金額hkd","本次捐款金额hkd","本次捐款金額","本次捐款金额","本次捐款","donationamount","donationamounthkd","currentdonation","amount","捐款總額hkd","捐款总额hkd","捐款總額","捐款总额","累計捐款","累计捐款","累計捐款總額","累计捐款总额","cumulativedonation","cumulativedonationhkd","totaldonation","totaldonated"),date=column(h,"最新捐款日期","捐款日期","donationdate","lastdonationdate","donatedon","date");
   Validation.require(name>=0||chinese>=0,"Include a name column / 請提供姓名欄");
   var plans=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();var seenDonors=new HashSet<String>();int skipped=0,missing=0,newCount=0,updated=0,duplicate=0,donationUpdates=0;long increase=0;
   for(int r=1;r<raw.size();r++){
@@ -41,15 +42,15 @@ final class DonorImport {
    if(old!=null)Validation.require(seenDonors.add((String)old.get("id")),"The same donor appears twice in the file. Merge those rows first.");
    long before=old==null?0:app.donations.total(old.get("id"));String tv=cell(row,total),dv=cell(row,date);long initial=tv.isBlank()?0:Donations.money(tv);String donated=dv.isBlank()?"":Donations.date(dv);
    String donorId=old==null?UUID.randomUUID().toString():(String)old.get("id");
-   String operation=id("donor-cumulative-import-v3:"+identity+":"+initial);
+   String operation=id("donor-increment-import-v4:"+batch+":"+identity);
    boolean repeated=store.one("SELECT operation_key FROM donor_import_receipts WHERE operation_key=?",operation)!=null;
-   long after=old==null?initial:tv.isBlank()?before:Math.max(before,initial);
-   if(total>=0&&!tv.isBlank()&&initial<500000||old==null&&total>=0&&after<500000){skipped++;continue;}
+   long after=before+(repeated?0:initial);Validation.require(after<=100000000000L,"Cumulative donation exceeds limit at row "+(r+1));
+   if(old==null&&total>=0&&after<500000){skipped++;continue;}
    if(old==null)newCount++;else updated++;if(repeated)duplicate++;if(after>before){donationUpdates++;increase+=after-before;}
-   plans.add(map("id",donorId,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newPoints",(after/500000-before/500000)*1000));
+   plans.add(map("id",donorId,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newAllowances",after/500000-before/500000));
   }
   var result=map("total",raw.size()-1,"added",newCount,"updated",updated,"skippedBelowMinimum",skipped,"skippedMissingIdentity",missing,"duplicates",duplicate,"donationUpdates",donationUpdates,"skippedLower",0,"unchangedDonations",plans.size()-donationUpdates,"addedDonation",java.math.BigDecimal.valueOf(increase,2));
-  result.put("preview",plans.stream().limit(20).map(p->map("englishName",p.get("englishName"),"chineseName",p.get("chineseName"),"phone",p.get("phone"),"email",p.get("email"),"address",p.get("address"),"donationMinor",p.get("donationMinor"),"additionalMinor",p.get("additionalMinor"),"donationDate",p.get("donationDate"),"newPoints",p.get("newPoints"))).toList());
+  result.put("preview",plans.stream().limit(20).map(p->map("englishName",p.get("englishName"),"chineseName",p.get("chineseName"),"phone",p.get("phone"),"email",p.get("email"),"address",p.get("address"),"donationMinor",p.get("donationMinor"),"additionalMinor",p.get("additionalMinor"),"donationDate",p.get("donationDate"),"newAllowances",p.get("newAllowances"))).toList());
   if(apply)store.transaction(()->{for(var p:plans){String donorId=(String)p.get("id");var old=(Map<String,Object>)p.get("old");String now=Store.now();
    if(old==null)store.update("INSERT INTO donors (id,prefix,english_name,chinese_name,phone,email,address,revision,created_at,updated_at) VALUES (?,?,?,?,?,?,?,1,?,?)",donorId,p.get("prefix"),p.get("englishName"),p.get("chineseName"),p.get("phone"),p.get("email"),p.get("address"),now,now);
    else{String[] keys={"prefix","englishName","chineseName","phone","email","address"},cols={"prefix","english_name","chinese_name","phone","email","address"};var values=new ArrayList<Object>();for(int i=0;i<keys.length;i++)values.add(string(p,keys[i]).isBlank()?old.get(cols[i]):p.get(keys[i]));values.add(now);values.add(donorId);store.update("UPDATE donors SET prefix=?,english_name=?,chinese_name=?,phone=?,email=?,address=?,revision=revision+1,updated_at=? WHERE id=?",values.toArray());}
@@ -71,4 +72,3 @@ final class DonorImport {
   for(var row:all){out.append(row.stream().map(v->"\""+v.replace("\"","\"\"")+"\"").collect(java.util.stream.Collectors.joining(","))).append('\n');}return out.toString();
  }
 }
-

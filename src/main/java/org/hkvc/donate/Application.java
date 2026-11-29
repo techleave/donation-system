@@ -120,6 +120,7 @@ public final class Application {
         if(path.equals("/api/concerts")){concerts.events(e,method,p,user);return;}
         if(path.equals("/api/concert-responses")){concerts.responses(e,method,p,user);return;}
         if(path.equals("/api/donors")){donors(e,method,p,user);return;}
+        if(path.equals("/api/donors/forfeitures")){forfeitureHistory(e,method,p,user);return;}
         if(path.equals("/api/donors/donations")){donationHistory(e,method,p,user);return;}
         if(path.equals("/api/donors/points")){points(e,method,p,user);return;}
         if(path.equals("/api/donors/import")&&method.equals("POST")){importDonors(e,user);return;}
@@ -128,8 +129,8 @@ public final class Application {
             store.transaction(()->{var donor=donorById(donorId);if(donor==null)throw new Failure(404,"Donor not found");if(number(donor.get("revision"))!=revision)throw new Failure(409,"資料已更新，請重新載入 / Profile changed. Reload before saving.");var entitlement=object(object(donations.summary(donorId).get("entitlements")).get(category));long used=entitlement==null?0:((Number)entitlement.get("used")).longValue();Validation.require(total>=used,"分配總次數不可少於已使用次數 / Total allowances cannot be below previous usage");store.update("INSERT INTO manual_reward_allowances VALUES (?,?,?,?) ON CONFLICT(donor_id,category) DO UPDATE SET total=excluded.total,updated_at=excluded.updated_at",donorId,category,total,Store.now());store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",Store.now(),donorId);return null;});json(e,200,map("donor",publicDonor(donorById(donorId))));return;
         }
         if(path.equals("/api/rewards/forfeit")&&method.equals("POST")){
-            auth.sameOrigin(e);var donor=own(user);if(donor==null)throw new Failure(401,"Donor sign-in required");var b=bodyJson(e);String id=Validation.id(b.get("requestId")),category=string(b,"category");Validation.require(Donations.guidedCategory(category),"Invalid reward");int quantity=Validation.integer(b.get("quantity"),1,10000000,"Invalid quantity");
-            store.transaction(()->{var old=store.one("SELECT * FROM reward_forfeitures WHERE id=?",id);if(old!=null){if(!donor.get("id").equals(old.get("donor_id"))||!category.equals(old.get("category"))||number(old.get("quantity"))!=quantity)throw new Failure(409,"Operation already used");return null;}donations.reserve(donor.get("id"),category,quantity);store.update("INSERT INTO reward_forfeitures VALUES (?,?,?,?,?)",id,donor.get("id"),category,quantity,Store.now());store.update("INSERT INTO reward_requests (id,receipt,name,email,category,donor_id,fields,submitted_at,status) VALUES (?,?,?,?,?,?,?,?, 'forfeited')",id,UUID.randomUUID().toString(),donor.get("english_name"),donor.get("email"),category,donor.get("id"),JSON.writeValueAsString(map("quantity",field("放棄次數","Forfeited allowances",String.valueOf(quantity)))),Store.now());store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",Store.now(),donor.get("id"));return null;});json(e,200,map("donor",publicDonor(donorById(donor.get("id")))));return;
+            auth.sameOrigin(e);var donor=own(user);if(donor==null)throw new Failure(401,"Donor sign-in required");var b=bodyJson(e);String id=Validation.id(b.get("requestId")),category=string(b,"category");Validation.require(Validation.validCategory(category),"Invalid reward");var rewardConfig=object(getContent().get("published"));Validation.require(list(rewardConfig.get("categories")).stream().map(Application::object).anyMatch(c->category.equals(c.get("id"))&&Boolean.TRUE.equals(c.get("enabled"))&&!Boolean.TRUE.equals(c.get("archived"))),"Reward unavailable");Validation.require(b.get("all")==null||b.get("all") instanceof Boolean,"Invalid forfeit mode");boolean all=Boolean.TRUE.equals(b.get("all"));int quantity=Validation.integer(b.get("quantity"),1,10000000,"Invalid quantity");
+            store.transaction(()->{var old=store.one("SELECT * FROM reward_forfeitures WHERE id=?",id);if(old!=null){if(!donor.get("id").equals(old.get("donor_id"))||!category.equals(old.get("category"))||number(old.get("quantity"))!=quantity)throw new Failure(409,"Operation already used");return null;}if(all){var entitlement=object(object(donations.summary(donor.get("id")).get("entitlements")).get(category));if(((Number)entitlement.get("remaining")).longValue()!=quantity)throw new Failure(409,"權益已更新，請重新確認全部剩餘次數 / Allowances changed. Confirm the new remaining total.");}donations.reserve(donor.get("id"),category,quantity);store.update("INSERT INTO reward_forfeitures VALUES (?,?,?,?,?)",id,donor.get("id"),category,quantity,Store.now());store.update("INSERT INTO reward_requests (id,receipt,name,email,category,donor_id,fields,submitted_at,status) VALUES (?,?,?,?,?,?,?,?, 'forfeited')",id,UUID.randomUUID().toString(),donor.get("english_name"),donor.get("email"),category,donor.get("id"),JSON.writeValueAsString(map("quantity",field("放棄次數","Forfeited allowances",String.valueOf(quantity)))),Store.now());store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",Store.now(),donor.get("id"));return null;});json(e,200,map("donor",publicDonor(donorById(donor.get("id")))));return;
         }
         if(path.equals("/api/requests")){requests(e,method,p,user);return;}
         if(path.equals("/api/tree-adoptions")||path.equals("/api/tree-adoptions/qr")){treeAdoptions.handle(e,method,p,user,path.endsWith("/qr"));return;}
@@ -160,6 +161,13 @@ public final class Application {
         if(method.equals("GET")){var d=auth.admin(user)?donorById(p.getOrDefault("id","")):own(user);if(d==null)throw new Failure(403,"Profile required");if(p.containsKey("id")&&!p.get("id").equals(d.get("id")))throw new Failure(403,"Forbidden");var rows=store.all("SELECT id,amount,kind,created_at FROM donor_point_entries WHERE donor_id=? AND applied=1 ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?",d.get("id"),offset(p));json(e,200,map("donor",publicDonor(d),"entries",rows.stream().limit(50).toList(),"hasMore",rows.size()>50));return;}
         if(!method.equals("POST"))throw new Failure(405,"Method not allowed");admin(e,user,true);var b=bodyJson(e);String donorId=Validation.id(b.get("donorId")),entryId=Validation.id(b.get("entryId"));int amount=Validation.integer(b.get("amount"),1,10000000,"Enter a positive whole number of points");
         store.transaction(()->{var old=store.one("SELECT * FROM donor_point_entries WHERE id=?",entryId);if(old!=null){if(!donorId.equals(old.get("donor_id"))||number(old.get("amount"))!=amount||!"add".equals(old.get("kind")))throw new Failure(409,"Invalid points operation");return null;}var donor=donorById(donorId);if(donor==null||number(donor.get("points"))+amount>10000000)throw new Failure(409,"Donor not found or point balance exceeds limit");String now=Store.now();store.update("INSERT INTO donor_point_entries (id,donor_id,amount,kind,created_at,applied) VALUES (?,?,?,'add',?,1)",entryId,donorId,amount,now);store.update("UPDATE donors SET points=points+?,revision=revision+1,updated_at=? WHERE id=?",amount,now,donorId);return null;});json(e,200,map("donor",publicDonor(donorById(donorId))));
+    }
+    void forfeitureHistory(HttpExchange e,String method,Map<String,String> p,Map<String,Object> user)throws Exception{
+        admin(e,user,false);if(!method.equals("GET"))throw new Failure(405,"Method not allowed");
+        String donorId=Validation.id(p.get("id"));if(donorById(donorId)==null)throw new Failure(404,"Donor not found");
+        var rows=store.all("SELECT id,category,quantity,created_at,'reward' AS kind FROM reward_forfeitures WHERE donor_id=? UNION ALL SELECT id,event_id AS category,quantity,created_at,'concert' AS kind FROM concert_responses WHERE donor_id=? AND kind='decline' ORDER BY created_at DESC,id DESC LIMIT 51 OFFSET ?",donorId,donorId,offset(p));
+        for(var row:rows)if("concert".equals(row.get("kind"))){var event=concerts.event((String)row.get("category"));row.put("title",event.get("title"));row.put("titleEn",event.get("titleEn"));}
+        json(e,200,map("records",rows.stream().limit(50).toList(),"hasMore",rows.size()>50));
     }
     void donationHistory(HttpExchange e,String method,Map<String,String> p,Map<String,Object> user)throws Exception{
         if(method.equals("GET")){
@@ -249,14 +257,3 @@ public final class Application {
         Validation.require(parts.containsKey("id")&&parts.containsKey("revision"),"Invalid donor");String id=Validation.id(parts.get("id").text());int revision;try{revision=Integer.parseInt(parts.get("revision").text());}catch(Exception ex){throw new Failure(400,"Invalid revision");}var d=donorById(id);if(d==null)throw new Failure(404,"Donor not found");if(number(d.get("revision"))!=revision)throw new Failure(409,"Profile changed. Reload before uploading.");store.put(key,file.bytes);int changed=store.update("UPDATE donors SET photo_key=?,revision=revision+1,updated_at=? WHERE id=? AND revision=?",key,Store.now(),id,revision);if(changed==0){store.delete(key);throw new Failure(409,"Profile changed. Reload before uploading.");}store.delete((String)d.get("photo_key"));json(e,200,map("donor",publicDonor(donorById(id))));
     }
 }
-
-
-
-
-
-
-
-
-
-
-
