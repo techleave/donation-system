@@ -19,11 +19,11 @@ class AddressTests(SystemTests):
   b.update(addressAction='append',addressBaseline='Original address A');st,res=self.call(user,'/api/requests','POST',b);self.assertEqual(st,201,res);self.assertEqual(res['fields']['address']['value'],'Additional address B')
   self.assertEqual(res['donor']['address'],'Original address A');self.assertEqual([a['address'] for a in res['donor']['additionalAddresses']],['Additional address B'])
   self.assertEqual(self.call(user,'/api/requests','POST',b)[0],200)
-  st,res=self.call(user,'/api/requests','POST',req('Primary address C','replace','Original address A'));self.assertEqual(st,201,res);self.assertEqual(res['donor']['address'],'Primary address C')
+  st,res=self.call(user,'/api/requests','POST',req('Primary address C','replace','Original address A','tree'));self.assertEqual(st,201,res);self.assertEqual(res['donor']['address'],'Primary address C')
   stale=req('Stale address Z','replace','Original address A');self.assertEqual(self.call(user,'/api/requests','POST',stale)[0],409)
-  self.assertEqual(self.call(user,'/api/requests','POST',req('Primary address C'))[0],201)
+  self.assertEqual(self.call(user,'/api/requests','POST',req('Primary address C',category='tree'))[0],201)
   # Saving the same additional address again never duplicates it.
-  st,res=self.call(user,'/api/requests','POST',req('Additional address B','append','Primary address C'));self.assertEqual(st,201,res);self.assertEqual(len(res['donor']['additionalAddresses']),1)
+  st,res=self.call(user,'/api/requests','POST',req('Additional address B','append','Primary address C','tree'));self.assertEqual(st,201,res);self.assertEqual(len(res['donor']['additionalAddresses']),1)
   # Exhausted entitlement must roll back any proposed profile change.
   self.assertEqual(self.call(user,'/api/requests','POST',req('Must not save','replace','Primary address C'))[0],409)
   d=self.call(user,'/api/profile')[1]['donor'];self.assertEqual(d['address'],'Primary address C')
