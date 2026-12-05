@@ -27,6 +27,9 @@ final class DonorImport {
   int name=column(h,"姓名","name","fullname","englishfullname","englishname","英文姓名","英文全名"),chinese=column(h,"中文姓名","中文全名","chinesefullname","chinesename"),prefix=column(h,"prefix","title","sal","salutation","稱謂","称谓"),phone=column(h,"電話","电话","phone","telephone","tel","mobile","contactnumber","contactno"),email=column(h,"郵箱","邮箱","電郵","電子郵件","email","emailaddress"),address=column(h,"個人地址","个人地址","郵寄地址","地址","address","personaladdress","deliveryaddress");
   int total=column(h,"本次捐款金額hkd","本次捐款金额hkd","本次捐款金額","本次捐款金额","本次捐款","donationamount","donationamounthkd","currentdonation","amount","捐款總額hkd","捐款总额hkd","捐款總額","捐款总额","累計捐款","累计捐款","累計捐款總額","累计捐款总额","cumulativedonation","cumulativedonationhkd","totaldonation","totaldonated"),date=column(h,"最新捐款日期","捐款日期","donationdate","lastdonationdate","donatedon","date");
   int donorTypeColumn=column(h,"捐款類型","捐款类型","donortype","donationtype");
+  // Classification-only edits must not turn an already imported sheet into new money.
+  String originalBatch=batch;
+  if(donorTypeColumn>=0){var moneyHeaders=new ArrayList<String>(h);moneyHeaders.remove(donorTypeColumn);var moneyRows=new ArrayList<String>();for(int i=1;i<raw.size();i++){var moneyRow=new ArrayList<String>(raw.get(i));while(moneyRow.size()<h.size())moneyRow.add("");moneyRow.remove(donorTypeColumn);moneyRows.add(JSON.writeValueAsString(moneyRow.stream().map(String::trim).toList()));}Collections.sort(moneyRows);batch=id(JSON.writeValueAsString(moneyHeaders)+JSON.writeValueAsString(moneyRows));}
   Validation.require(name>=0||chinese>=0,"Include a name column / 請提供姓名欄");
   var plans=new ArrayList<Map<String,Object>>();var seen=new HashSet<String>();var seenDonors=new HashSet<String>();int skipped=0,missing=0,newCount=0,updated=0,duplicate=0,donationUpdates=0;long increase=0;
   for(int r=1;r<raw.size();r++){
@@ -44,14 +47,17 @@ final class DonorImport {
    long before=old==null?0:app.donations.total(old.get("id"));String tv=cell(row,total),dv=cell(row,date);long initial=tv.isBlank()?0:Donations.money(tv);String donated=dv.isBlank()?"":Donations.date(dv);
    String donorId=old==null?UUID.randomUUID().toString():(String)old.get("id");
    String operation=id("donor-increment-import-v4:"+batch+":"+identity);
-   boolean repeated=store.one("SELECT operation_key FROM donor_import_receipts WHERE operation_key=?",operation)!=null;
+   String legacyOperation=id("donor-increment-import-v4:"+originalBatch+":"+identity);
+   boolean repeated=store.one("SELECT operation_key FROM donor_import_receipts WHERE operation_key IN (?,?)",operation,legacyOperation)!=null;
    long after=before+(repeated?0:initial);Validation.require(after<=100000000000L,"Cumulative donation exceeds limit at row "+(r+1));
    String rawType=cell(row,donorTypeColumn),donorType=rawType.isBlank()?(old==null?"one_off":string(old,"donor_type")):switch(rawType.toLowerCase(Locale.ROOT)){case "月捐","monthly"->"monthly";case "非月捐","單次","一次性","one_off","one-off"->"one_off";default->throw new Failure(400,"Invalid donor type at row "+(r+1));};
    long beforeAllowances=old==null?0:((Number)app.donations.summary(old.get("id")).get("qualifyingDonations")).longValue();
    long afterAllowances=donorType.equals("monthly")?after/500000:(old==null?0:app.donations.qualifyingCount(old.get("id")))+(!repeated&&initial>=500000?1:0);
    long addedAllowances=Math.max(0,afterAllowances-beforeAllowances);
+   long cardUsed=old==null?0:((Number)object(object(app.donations.summary(old.get("id")).get("entitlements")).get("card")).get("used")).longValue();
+   long newCardAllowance=Math.max(0,Math.max(0,Math.min(1,afterAllowances)-cardUsed)-Math.max(0,Math.min(1,beforeAllowances)-cardUsed));
    if(old==null)newCount++;else updated++;if(repeated)duplicate++;if(after>before){donationUpdates++;increase+=after-before;}
-   plans.add(map("id",donorId,"donorType",donorType,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newAllowances",addedAllowances,"newCardAllowance",afterAllowances>0&&beforeAllowances==0?1:0));
+   plans.add(map("id",donorId,"donorType",donorType,"old",old,"identity",identity,"operation",operation,"repeated",repeated,"prefix",cell(row,prefix),"englishName",n,"chineseName",cn,"phone",ph,"email",em,"address",ad,"donationMinor",after,"additionalMinor",Math.max(0,after-before),"donationDate",donated,"before",before,"newAllowances",addedAllowances,"newCardAllowance",newCardAllowance));
   }
   var result=map("total",raw.size()-1,"added",newCount,"updated",updated,"skippedBelowMinimum",skipped,"skippedMissingIdentity",missing,"duplicates",duplicate,"donationUpdates",donationUpdates,"skippedLower",0,"unchangedDonations",plans.size()-donationUpdates,"addedDonation",java.math.BigDecimal.valueOf(increase,2));
   result.put("preview",plans.stream().limit(20).map(p->map("donorType",p.get("donorType"),"englishName",p.get("englishName"),"chineseName",p.get("chineseName"),"phone",p.get("phone"),"email",p.get("email"),"address",p.get("address"),"donationMinor",p.get("donationMinor"),"additionalMinor",p.get("additionalMinor"),"donationDate",p.get("donationDate"),"newAllowances",p.get("newAllowances"),"newCardAllowance",p.get("newCardAllowance"))).toList());
@@ -60,7 +66,7 @@ final class DonorImport {
    else{String[] keys={"prefix","englishName","chineseName","phone","email","address"},cols={"prefix","english_name","chinese_name","phone","email","address"};var values=new ArrayList<Object>();for(int i=0;i<keys.length;i++)values.add(string(p,keys[i]).isBlank()?old.get(cols[i]):p.get(keys[i]));values.add(now);values.add(donorId);store.update("UPDATE donors SET prefix=?,english_name=?,chinese_name=?,phone=?,email=?,address=?,revision=revision+1,updated_at=? WHERE id=?",values.toArray());}
    store.update("UPDATE donors SET donor_type=? WHERE id=?",p.get("donorType"),donorId);
    store.update("INSERT OR IGNORE INTO donor_import_keys VALUES (?,?)",p.get("identity"),donorId);
-   if(!Boolean.TRUE.equals(p.get("repeated"))){long amount=((Number)p.get("donationMinor")).longValue();if(amount>((Number)p.get("before")).longValue())app.donations.snapshot((String)p.get("operation"),donorId,amount,(String)p.get("donationDate"),"spreadsheet-import",false);store.update("INSERT INTO donor_import_receipts VALUES (?,?,?)",p.get("operation"),donorId,now);}
+   if(!Boolean.TRUE.equals(p.get("repeated"))){long amount=((Number)p.get("donationMinor")).longValue();if(amount>((Number)p.get("before")).longValue())app.donations.snapshot((String)p.get("operation"),donorId,amount,(String)p.get("donationDate"),"spreadsheet-import",false);store.update("INSERT INTO donor_import_receipts VALUES (?,?,?)",p.get("operation"),donorId,now);}else store.update("INSERT OR IGNORE INTO donor_import_receipts VALUES (?,?,?)",p.get("operation"),donorId,now);
   }return null;});return result;
  }
  static Document xml(byte[] b)throws Exception{var f=DocumentBuilderFactory.newInstance();f.setNamespaceAware(true);f.setFeature("http://apache.org/xml/features/disallow-doctype-decl",true);f.setFeature("http://xml.org/sax/features/external-general-entities",false);f.setFeature("http://xml.org/sax/features/external-parameter-entities",false);f.setXIncludeAware(false);f.setExpandEntityReferences(false);return f.newDocumentBuilder().parse(new ByteArrayInputStream(b));}
