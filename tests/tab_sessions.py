@@ -17,7 +17,9 @@ class TabSessionTests(SystemTests):
   self.assertEqual(self.call(browser,'/api/donors',headers=dh)[0],403)
   self.assertEqual(self.call(browser,'/api/donors',headers=ah)[0],200)
   self.assertEqual(self.call(browser,'/admin/editor?tab=requests&sessionTab='+admin_tab)[0],200)
-  self.assertEqual(self.call(browser,'/admin/editor?tab=requests&sessionTab='+donor_tab)[0],403)
+  # HTML entrances redirect donors to admin sign-in; the API still denies access.
+  code,html=self.call(browser,'/admin/editor?tab=requests&sessionTab='+donor_tab)
+  self.assertEqual(code,200);self.assertIn(b'function loginPortal()',html);self.assertNotIn('管理員後台 / Administration'.encode(),html)
   self.assertEqual(self.call(browser,'/api/auth/me',headers={'Referer':self.base+'/?sessionTab='+donor_tab})[1]['user']['role'],'donor')
   self.assertIsNone(self.call(browser,'/api/auth/me',headers={'X-Session-Tab':str(uuid.uuid4())})[1]['user'])
   self.assertIsNone(self.call(browser,'/api/auth/me')[1]['user'])
@@ -42,3 +44,4 @@ class TabSessionTests(SystemTests):
   self.assertEqual(self.call(browser,'/api/auth/me',headers=dh)[1]['user']['role'],'donor')
 
 if __name__=='__main__':unittest.main(defaultTest='TabSessionTests.test_same_browser_independent_accounts',verbosity=2)
+
