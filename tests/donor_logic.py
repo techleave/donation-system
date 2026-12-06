@@ -50,7 +50,7 @@ class DonorLogicTests(SystemTests):
   # A stale correction cannot overwrite a newer admin change.
   stale=dict(body,operationId=str(uuid.uuid4()),donationAmount='6000');self.assertEqual(self.call(admin,'/api/donors/donations','PATCH',stale)[0],409)
   body.update(operationId=str(uuid.uuid4()),donationAmount='2501',revision=profile(small)['revision'])
-  st,r=self.call(admin,'/api/donors/donations','PATCH',body);self.assertEqual(st,200,r);self.assertFalse(r['donor']['benefitEligible']);self.assertEqual(r['donor']['cumulativeDonation'],5000)
+  st,r=self.call(admin,'/api/donors/donations','PATCH',body);self.assertEqual(st,200,r);self.assertTrue(r['donor']['benefitEligible']);self.assertEqual(r['donor']['cumulativeDonation'],5000)
   self.assertEqual(self.call(admin,'/api/donors/donations?id='+sid)[1]['entries'][0]['source'],'admin-correction')
   # Monthly classification survives optional/blank type columns and cumulative threshold crossing.
   imp('monthly@example.com',2499,'2026-12-01','月捐');monthly,mid=login('monthly@example.com');self.assertEqual(profile(monthly)['donorType'],'monthly');self.assertFalse(profile(monthly)['benefitEligible'])
@@ -63,7 +63,7 @@ class DonorLogicTests(SystemTests):
   self.assertEqual(profile(small)['benefitChoices'],{})
   imp('monthly@example.com',5000,'2026-12-03');self.assertEqual(profile(monthly)['benefitChoices'],choices)
   # Restarts must preserve donor type, corrections, ticket history and saved choices.
-  self.stop();self.start();self.assertEqual(profile(monthly)['benefitChoices'],choices);self.assertEqual(profile(monthly)['donorType'],'monthly');self.assertFalse(profile(small)['benefitEligible'])
+  self.stop();self.start();self.assertEqual(profile(monthly)['benefitChoices'],choices);self.assertEqual(profile(monthly)['donorType'],'monthly');self.assertTrue(profile(small)['benefitEligible'])
   # Admin can add a genuinely new donation without mistaking it for a total snapshot.
   body={'donorId':sid,'entryId':str(uuid.uuid4()),'donationDate':'2026-12-04','donationAmount':'5000','revision':profile(small)['revision']}
   st,r=self.call(admin,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['cumulativeDonation'],10000);self.assertEqual(r['donor']['qualifyingDonations'],1)

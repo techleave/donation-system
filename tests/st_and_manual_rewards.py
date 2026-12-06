@@ -11,8 +11,8 @@ class StAndGiftTests(SystemTests):
    d=self.call(admin,'/api/donors','POST',{'englishName':'Isolated Test','email':email})[1]['donor'];credentials=self.call(admin,'/api/accounts','POST',{'donorId':d['id']})[1];self.assertEqual(self.call(client,'/api/auth/login','POST',credentials)[0],200);return d['id']
   did=donor('st-test@example.com',u);low=donor('low-gift@example.com',other)
   profile=lambda client=u:self.call(client,'/api/profile')[1]['donor']
-  for _ in range(3):
-   p=profile();code,res=self.call(admin,'/api/donors/donations','POST',{'donorId':did,'donationAmount':'5000','donationDate':'2026-12-06','revision':p['revision'],'entryId':str(uuid.uuid4())});self.assertEqual(code,200,res)
+  for i in range(3):
+   code,res=self.call(admin,'/api/donors/import','POST',{'csv':f'姓名,郵箱,本次捐款金額,捐款日期\nIsolated Test,st-test@example.com,5000,2026-12-{i+1:02}','action':'import'});self.assertEqual(code,200,res)
   cfg=self.call(admin,'/api/config?admin=1')[1];c=cfg['draft']
   for gid in [G,OTHER]:
    if not any(x['id']==gid for x in c['categories']):c['categories'].append({'id':gid,'enabled':True,'order':6,'icon':'✧','cover':''})

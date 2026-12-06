@@ -15,3 +15,8 @@ delete c.ownProfile.benefitChoices.airport;assert.deepEqual(Array.from(run('pend
 c.ownProfile.donorType='one_off';assert.equal(run('pendingGuideCategories().length'),4);
 c.state.lang='en';assert(run('benefitPolicyCopy()').includes('cannot be combined'));
 console.log('Under-threshold visibility, direct-entry guard, monthly saved choices, partial progress and bilingual policy passed.');
+
+// A new correction grant reopens monthly choices without deleting their historical records.
+c.ownProfile.donorType='monthly';c.ownProfile.benefitGrantVersion=2;c.ownProfile.benefitChoices={tree:{choice:'no',grantVersion:1},airport:{choice:'yes',grantVersion:2}};
+assert.equal(run("monthlyChoice('tree')"),null);assert.equal(run("monthlyChoice('airport').choice"),'yes');assert(run('pendingGuideCategories()').includes('tree'));
+console.log('New grants reopen monthly choices while historical declines remain saved.');

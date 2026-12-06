@@ -17,6 +17,9 @@ final class Donations {
         store.exec("CREATE TABLE IF NOT EXISTS donation_correction_history (id TEXT PRIMARY KEY,donor_id TEXT NOT NULL REFERENCES donors(id) ON DELETE CASCADE,entry_id TEXT NOT NULL,before_minor INTEGER NOT NULL,after_minor INTEGER NOT NULL,actor TEXT NOT NULL,created_at TEXT NOT NULL)");
         store.exec("CREATE TABLE IF NOT EXISTS manual_reward_allowances (donor_id TEXT NOT NULL REFERENCES donors(id) ON DELETE CASCADE,category TEXT NOT NULL,total INTEGER NOT NULL CHECK(total>=0),updated_at TEXT NOT NULL,PRIMARY KEY(donor_id,category))");
         store.exec("CREATE TABLE IF NOT EXISTS reward_forfeitures (id TEXT PRIMARY KEY,donor_id TEXT NOT NULL REFERENCES donors(id) ON DELETE CASCADE,category TEXT NOT NULL,quantity INTEGER NOT NULL CHECK(quantity>0),created_at TEXT NOT NULL)");
+        if(store.all("PRAGMA table_info(reward_requests)").stream().noneMatch(c->"benefit_version".equals(c.get("name"))))store.exec("ALTER TABLE reward_requests ADD COLUMN benefit_version INTEGER NOT NULL DEFAULT 0");
+        store.exec("CREATE TABLE IF NOT EXISTS donation_reward_basis (entry_id TEXT PRIMARY KEY REFERENCES donation_entries(id) ON DELETE CASCADE,basis_minor INTEGER NOT NULL,highest_step INTEGER NOT NULL)");
+        store.exec("CREATE TABLE IF NOT EXISTS donation_reward_grants (operation_id TEXT PRIMARY KEY REFERENCES donation_correction_history(id) ON DELETE CASCADE,donor_id TEXT NOT NULL REFERENCES donors(id) ON DELETE CASCADE,units INTEGER NOT NULL CHECK(units>0),created_at TEXT NOT NULL)");
         if(store.one("SELECT name FROM runtime_migrations WHERE name='donation-entitlements-v1'")!=null)return;
         // Keep a recoverable copy before introducing the new accounting tables.
         var backup=store.root.resolve("before-donation-entitlements-"+UUID.randomUUID()+".sqlite");
@@ -50,7 +53,7 @@ final class Donations {
         return 1; // Historical requests without a quantity represent one redemption.
     }
     Map<String,Object> summary(Object id)throws Exception{
-        long total=total(id);boolean monthly=monthly(id);long qualifyingDonations=monthly?total/500000:qualifyingCount(id);boolean eligible=qualifyingDonations>0;var donor=store.one("SELECT points FROM donors WHERE id=?",id);long awarded=donor==null?0:Math.max(0,((Number)donor.get("points")).longValue());long points=total/500000*1000+awarded,units=points/1000;var used=new HashMap<String,Long>();var redeemedCounts=new HashMap<String,Long>();
+        long total=total(id);boolean monthly=monthly(id);long qualifyingDonations=qualifyingUnits(id,monthly,0);boolean eligible=qualifyingDonations>0;var donor=store.one("SELECT points FROM donors WHERE id=?",id);long awarded=donor==null?0:Math.max(0,((Number)donor.get("points")).longValue());long points=total/500000*1000+awarded,units=points/1000;var used=new HashMap<String,Long>();var redeemedCounts=new HashMap<String,Long>();
         for(var r:store.all("SELECT category,fields,status FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected','forfeited')",id)){
             String category=(String)r.get("category");var fields=object(JSON.readValue((String)r.get("fields"),Map.class));
             used.merge(category,quantity(fields,category),Long::sum);if(List.of("approved","complete").contains(r.get("status")))redeemedCounts.merge(category,quantity(fields,category),Long::sum);
@@ -60,17 +63,24 @@ final class Donations {
         for(var f:store.all("SELECT category,SUM(quantity) AS quantity FROM reward_forfeitures WHERE donor_id=? GROUP BY category",id))used.merge((String)f.get("category"),((Number)f.get("quantity")).longValue(),Long::sum);
         for(String category:categoryIds){long earned=category.equals("ticket")?(points>=10000?2:1):units;
             if(guidedCategory(category))earned=category.equals("card")?Math.min(1,qualifyingDonations):qualifyingDonations;if(manualCategory(category)){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}if(guidedCategory(category)&&!eligible)earned=0;long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"redeemed",redeemedCounts.getOrDefault(category,0L),"remaining",Math.max(0,earned-redeemed)));}
-        return map("donorType",monthly?"monthly":"one_off","benefitEligible",eligible,"benefitLogic",eligible?2:1,"benefitChoices",choices(id),"qualifyingDonations",qualifyingDonations,"cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
+        return map("benefitGrantVersion",grantUnits(id),"donorType",monthly?"monthly":"one_off","benefitEligible",eligible,"benefitLogic",eligible?2:1,"benefitChoices",choices(id),"qualifyingDonations",qualifyingDonations,"cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
     }
     static String donorType(Object raw){String type=raw==null?"one_off":String.valueOf(raw);Validation.require(List.of("one_off","monthly").contains(type),"Invalid donor type");return type;}
     boolean monthly(Object id)throws Exception{var row=store.one("SELECT donor_type FROM donors WHERE id=?",id);return row!=null&&"monthly".equals(row.get("donor_type"));}
-    long qualifyingCount(Object id)throws Exception{return ((Number)store.one("SELECT COUNT(*) AS count FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction' AND COALESCE(c.amount_minor,e.delta_minor)>=500000",id).get("count")).longValue();}
+    long grantUnits(Object id)throws Exception{return ((Number)store.one("SELECT COALESCE(SUM(units),0) AS units FROM donation_reward_grants WHERE donor_id=?",id).get("units")).longValue();}
+    // Legacy/imported qualification is preserved; administrator additions are money-only.
+    long qualifyingUnits(Object id,boolean monthly,long additional)throws Exception{
+        var row=store.one("SELECT COALESCE(SUM(CASE WHEN e.source='manual-total-only' THEN 0 ELSE COALESCE(b.basis_minor,c.amount_minor,e.delta_minor) END),0) AS basis,COALESCE(SUM(CASE WHEN e.source<>'manual-total-only' AND COALESCE(b.basis_minor,c.amount_minor,e.delta_minor)>=500000 THEN 1 ELSE 0 END),0) AS count FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id LEFT JOIN donation_reward_basis b ON b.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction'",id);
+        return (monthly?Math.max(0,((Number)row.get("basis")).longValue()+additional)/500000:((Number)row.get("count")).longValue()+(additional>=500000?1:0))+grantUnits(id);
+    }
+    long qualifyingCount(Object id)throws Exception{return qualifyingUnits(id,false,0);}
+    long recalculateTotal(Object id)throws Exception{long total=((Number)store.one("SELECT COALESCE(SUM(COALESCE(c.amount_minor,e.delta_minor)),0) AS total FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction'",id).get("total")).longValue();Validation.require(total>=0&&total<=100000000000L,"Invalid resulting donation total");store.update("INSERT INTO donation_balances VALUES (?,?) ON CONFLICT(donor_id) DO UPDATE SET total_minor=excluded.total_minor",id,total);return total;}
     Map<String,Object> choices(Object id)throws Exception{
         var choices=new LinkedHashMap<String,Object>();
         // Existing submitted and declined choices remain valid across upgrades and restarts.
-        for(var r:store.all("SELECT category,fields,status,submitted_at FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected') ORDER BY submitted_at,rowid",id)){
+        for(var r:store.all("SELECT category,fields,status,submitted_at,benefit_version FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected') ORDER BY submitted_at,rowid",id)){
             String category=(String)r.get("category");if(!guidedCategory(category))continue;
-            choices.put(category,map("choice","forfeited".equals(r.get("status"))?"no":"yes","savedAt",r.get("submitted_at"),"fields",JSON.readValue((String)r.get("fields"),Map.class)));
+            choices.put(category,map("grantVersion",r.get("benefit_version"),"choice","forfeited".equals(r.get("status"))?"no":"yes","savedAt",r.get("submitted_at"),"fields",JSON.readValue((String)r.get("fields"),Map.class)));
         }return choices;
     }
     void correct(String operation,String donorId,String entryId,long amount,String actor)throws Exception{
@@ -79,13 +89,21 @@ final class Donations {
         var entry=store.one("SELECT e.*,COALESCE(c.amount_minor,e.delta_minor) AS effective_minor FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.id=? AND e.donor_id=?",entryId,donorId);
         if(entry==null)throw new Failure(404,"Donation record not found");
         Validation.require(!"admin-correction".equals(entry.get("source"))&&((Number)entry.get("delta_minor")).longValue()>=0,"Choose an original donation record to correct");
+        var latest=latestEntry(donorId);if(latest==null||!entryId.equals(latest.get("id")))throw new Failure(409,"只可修改最新一筆捐款，較早的記錄不可修改 / Only the latest donation can be edited");
         long before=((Number)entry.get("effective_minor")).longValue(),after=total(donorId)+amount-before;Validation.require(after>=0&&after<=100000000000L,"Invalid resulting donation total");String now=Store.now();
+        // Freeze the prior eligibility basis and grant only thresholds never reached before.
+        var basis=store.one("SELECT * FROM donation_reward_basis WHERE entry_id=?",entryId);long highest=basis==null?before/500000:((Number)basis.get("highest_step")).longValue(),step=amount/500000,added=Math.max(0,step-highest);
         store.update("INSERT INTO donation_correction_history VALUES (?,?,?,?,?,?,?)",operation,donorId,entryId,before,amount,actor,now);
+        if(basis==null)store.update("INSERT INTO donation_reward_basis VALUES (?,?,?)",entryId,"manual-total-only".equals(entry.get("source"))?0:before,Math.max(highest,step));else store.update("UPDATE donation_reward_basis SET highest_step=? WHERE entry_id=?",Math.max(highest,step),entryId);
+        if(added>0)store.update("INSERT INTO donation_reward_grants VALUES (?,?,?,?)",operation,donorId,added,now);
+
         store.update("INSERT INTO donation_entry_corrections VALUES (?,?,?) ON CONFLICT(entry_id) DO UPDATE SET amount_minor=excluded.amount_minor,updated_at=excluded.updated_at",entryId,amount,now);
         store.update("INSERT INTO donation_entries VALUES (?,?,?,?,?,?,?,?)",operation,donorId,after,amount-before,after,entry.get("donated_on"),now,"admin-correction");
         store.update("INSERT INTO donation_balances VALUES (?,?) ON CONFLICT(donor_id) DO UPDATE SET total_minor=excluded.total_minor",donorId,after);
+        recalculateTotal(donorId);
         store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",now,donorId);
     }
+    Map<String,Object> latestEntry(Object donorId)throws Exception{return store.one("SELECT id FROM donation_entries WHERE donor_id=? AND source<>'admin-correction' ORDER BY created_at DESC,rowid DESC LIMIT 1",donorId);}
     static boolean guidedCategory(String category){return List.of("tree","airport","card","gift66e7d1f75cda4ddd93ef092ecfa59178").contains(category);}
     static boolean manualCategory(String category){return Validation.validCategory(category)&&!guidedCategory(category)&&!category.equals("ticket");}
     void reserve(Object donorId,String category,int quantity)throws Exception{
@@ -101,6 +119,7 @@ final class Donations {
         if(amount<before&&!allowDecrease)return false;
         store.update("INSERT INTO donation_entries VALUES (?,?,?,?,?,?,?,?)",id,donorId,amount,amount-before,amount,date,Store.now(),source);
         store.update("INSERT INTO donation_balances VALUES (?,?) ON CONFLICT(donor_id) DO UPDATE SET total_minor=excluded.total_minor",donorId,amount);
+        recalculateTotal(donorId);
         store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",Store.now(),donorId);return true;
     }
     static List<Map<String,Object>> csv(String text){
