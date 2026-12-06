@@ -1,4 +1,4 @@
-"""Latest-only corrections grant new steps; administrator additions are money-only."""
+"""Latest-only corrections grant new steps; new donations follow recorded waiver habits."""
 import unittest,uuid,sqlite3
 from pathlib import Path
 from integration import SystemTests,PASSWORD
@@ -44,22 +44,22 @@ class LatestDonationTests(SystemTests):
   # New post-grant choices record the current version, while keeping old waiver dates.
   code,r=self.call(u,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'tree','quantity':4,'all':True});self.assertEqual(code,200,r)
   self.assertEqual(profile()['benefitChoices']['tree']['grantVersion'],profile()['benefitGrantVersion'])
-  self.assertEqual(self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'][1:],waivers)
+  self.assertTrue(all(w in self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'] for w in waivers))
   self.assertEqual(self.call(u,'/api/donors/donations','PATCH',{'donorId':did,'entryId':last,'operationId':str(uuid.uuid4()),'donationAmount':10000,'revision':profile()['revision']})[0],403)
   before=profile();self.stop();self.start();self.assertEqual(profile(),before)
   with sqlite3.connect(Path(self.temp.name)/'donate.sqlite') as db:
    total=db.execute("SELECT SUM(COALESCE(c.amount_minor,e.delta_minor)) FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction'",(did,)).fetchone()[0];self.assertEqual(total,3000000)
- def test_money_only_monthly_basis(self):
+ def test_new_donations_follow_existing_rules(self):
   a=self.client();self.call(a,'/api/auth/login','POST',{'email':'admin@example.com','password':PASSWORD})
   csv='姓名,郵箱,本次捐款金額,捐款日期,捐款類型\nMonthly Ledger,monthly-ledger@example.com,3000,2026-12-01,monthly'
   self.assertEqual(self.call(a,'/api/donors/import','POST',{'csv':csv,'action':'import'})[0],200)
   d=self.call(a,'/api/donors?search=monthly-ledger')[1]['donors'][0];did=d['id']
-  code,r=self.call(a,'/api/donors/donations','POST',{'donorId':did,'entryId':str(uuid.uuid4()),'donationAmount':'7000','donationDate':'2026-12-02','revision':d['revision']});self.assertEqual(code,200,r);self.assertEqual(r['donor']['cumulativeDonation'],10000);self.assertFalse(r['donor']['benefitEligible'])
-  csv=csv.replace('3000','2000').replace('2026-12-01','2026-12-03');code,r=self.call(a,'/api/donors/import','POST',{'csv':csv,'action':'preview'});self.assertEqual(code,200,r);self.assertEqual(r['preview'][0]['newAllowances'],1)
+  code,r=self.call(a,'/api/donors/donations','POST',{'donorId':did,'entryId':str(uuid.uuid4()),'donationAmount':'7000','donationDate':'2026-12-02','revision':d['revision']});self.assertEqual(code,200,r);self.assertEqual(r['donor']['cumulativeDonation'],10000);self.assertTrue(r['donor']['benefitEligible'])
+  csv=csv.replace('3000','2000').replace('2026-12-01','2026-12-03');code,r=self.call(a,'/api/donors/import','POST',{'csv':csv,'action':'preview'});self.assertEqual(code,200,r);self.assertEqual(r['preview'][0]['newAllowances'],0)
   self.assertEqual(self.call(a,'/api/donors/import','POST',{'csv':csv,'action':'import'})[0],200)
-  d=self.call(a,'/api/donors?id='+did)[1]['donor'];self.assertEqual(d['cumulativeDonation'],12000);self.assertEqual(d['qualifyingDonations'],1)
-  # A newly created donor's administrator-added payment is also total-only.
+  d=self.call(a,'/api/donors?id='+did)[1]['donor'];self.assertEqual(d['cumulativeDonation'],12000);self.assertEqual(d['qualifyingDonations'],2)
+  # A newly created donor's administrator-added payment grants its normal allowance.
   d=self.call(a,'/api/donors','POST',{'englishName':'Total Only','email':'total-only@example.com'})[1]['donor'];rid=str(uuid.uuid4());did=d['id']
-  code,r=self.call(a,'/api/donors/donations','POST',{'donorId':did,'entryId':rid,'donationAmount':'5000','donationDate':'2026-12-06','revision':d['revision']});self.assertEqual(code,200,r);self.assertFalse(r['donor']['benefitEligible'])
-  code,r=self.call(a,'/api/donors/donations','PATCH',{'donorId':did,'entryId':rid,'operationId':str(uuid.uuid4()),'donationAmount':'10000','revision':r['donor']['revision']});self.assertEqual(code,200,r);self.assertEqual(r['donor']['qualifyingDonations'],1);self.assertEqual(r['donor']['cumulativeDonation'],10000)
-if __name__=='__main__':unittest.main(defaultTest=['LatestDonationTests.test_policy','LatestDonationTests.test_money_only_monthly_basis'],verbosity=2)
+  code,r=self.call(a,'/api/donors/donations','POST',{'donorId':did,'entryId':rid,'donationAmount':'5000','donationDate':'2026-12-06','revision':d['revision']});self.assertEqual(code,200,r);self.assertTrue(r['donor']['benefitEligible'])
+  code,r=self.call(a,'/api/donors/donations','PATCH',{'donorId':did,'entryId':rid,'operationId':str(uuid.uuid4()),'donationAmount':'10000','revision':r['donor']['revision']});self.assertEqual(code,200,r);self.assertEqual(r['donor']['qualifyingDonations'],2);self.assertEqual(r['donor']['cumulativeDonation'],10000)
+if __name__=='__main__':unittest.main(defaultTest=['LatestDonationTests.test_policy','LatestDonationTests.test_new_donations_follow_existing_rules'],verbosity=2)

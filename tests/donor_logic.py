@@ -66,7 +66,7 @@ class DonorLogicTests(SystemTests):
   self.stop();self.start();self.assertEqual(profile(monthly)['benefitChoices'],choices);self.assertEqual(profile(monthly)['donorType'],'monthly');self.assertTrue(profile(small)['benefitEligible'])
   # Admin can add a genuinely new donation without mistaking it for a total snapshot.
   body={'donorId':sid,'entryId':str(uuid.uuid4()),'donationDate':'2026-12-04','donationAmount':'5000','revision':profile(small)['revision']}
-  st,r=self.call(admin,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['cumulativeDonation'],10000);self.assertEqual(r['donor']['qualifyingDonations'],1)
+  st,r=self.call(admin,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['cumulativeDonation'],10000);self.assertEqual(r['donor']['qualifyingDonations'],2)
   self.assertEqual(self.call(admin,'/api/donors/donations','POST',body)[0],200)
 
 if __name__=='__main__':unittest.main(defaultTest='DonorLogicTests.test_donor_logic')
