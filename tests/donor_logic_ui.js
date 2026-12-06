@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync(require('path').join(__dirname,'../lib/portal.html'),'utf8');
-const names=['benefitEligible','monthlyChoice','pendingGuideCategories','benefitPolicyCopy','savedBenefitChoices','allowance','allowanceText','donationSummary','home','guideOrder','startGuide','advanceGuide','reward'];
+const names=['rewardVisible','benefitEligible','monthlyChoice','pendingGuideCategories','benefitPolicyCopy','savedBenefitChoices','allowance','allowanceText','donationSummary','home','guideOrder','startGuide','advanceGuide','reward'];
 const code=names.map(n=>html.split('\n').find(l=>l.startsWith('function '+n+'('))).join('\n');
 const keys=['tree','airport','card','gift66e7d1f75cda4ddd93ef092ecfa59178'];
 const c={ADMIN_MODE:false,GUIDED_CATEGORIES:keys,ownProfile:{benefitEligible:false,donorType:'one_off',entitlements:{}},ownProfileStatus:'ready',state:{lang:'zh',drafts:{}},config:{categories:[...keys,'ticket','gifta94a1d5bd0014b7fa00ebe992bf7016c'].map((id,order)=>({id,enabled:true,order})),items:[]},esc:x=>String(x??''),t:x=>x,impactOverview:()=>'<section>impact</section>',concertLanding:()=>'<section>concert tickets</section>',isLeaf:x=>x===keys[3],leafAvailability:()=>'',concertNotice:'',concertExtra:'',guidePhase:'',guideCategory:'',guideSkip:'',guideError:'',forfeitId:null,preserve:()=>{},render:()=>{},loadTreeAdoptions:()=>{}};

@@ -31,12 +31,12 @@ class DonorLogicTests(SystemTests):
   st,res=self.call(admin,'/api/concerts','POST',event);self.assertEqual(st,200,res)
   self.assertEqual(self.call(small,'/api/concerts')[1]['events'][0]['allowance']['remaining'],2)
   st,res=self.call(small,'/api/concert-responses','POST',{'id':str(uuid.uuid4()),'eventId':eid,'kind':'redeem','quantity':1,'note':''});self.assertEqual(st,201,res)
-  # Two smaller non-monthly donations must not unlock core or manually allocated gifts.
+  # Two smaller non-monthly donations do not unlock core gifts; manual gifts remain independent.
   imp('small@example.com',2501,'2026-12-02');d=profile(small);self.assertEqual(d['cumulativeDonation'],5000);self.assertFalse(d['benefitEligible'])
   self.assertEqual(d['qualifyingDonations'],0)
   self.assertEqual(d['entitlements']['tree']['remaining'],0)
   st,r=self.call(admin,'/api/donors/gift-allowance','POST',{'donorId':sid,'revision':d['revision'],'total':2});self.assertEqual(st,200,r)
-  self.assertEqual(profile(small)['entitlements']['gifta94a1d5bd0014b7fa00ebe992bf7016c']['remaining'],0)
+  self.assertEqual(profile(small)['entitlements']['gifta94a1d5bd0014b7fa00ebe992bf7016c']['remaining'],2)
   card={'requestId':str(uuid.uuid4()),'category':'card','fields':{'color':'Forest green','personalised':'No','message':'','address':'Test address'}}
   self.assertEqual(self.call(small,'/api/requests','POST',card)[0],409)
   self.assertEqual(self.call(small,'/api/donors','PATCH',dict(d,donorType='monthly'))[0],403)

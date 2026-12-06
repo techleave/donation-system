@@ -18,6 +18,7 @@ class GiftTests(SystemTests):
   self.assertEqual(self.call(admin,'/api/donors/donations','POST',{'donorId':d['id'],'entryId':str(uuid.uuid4()),'revision':d['revision'],'cumulativeDonation':5000,'donationDate':'2026-11-11'})[0],200)
   credentials=self.call(admin,'/api/accounts','POST',{'donorId':d['id']})[1];self.assertEqual(self.call(donor,'/api/auth/login','POST',credentials)[0],200)
   profile=lambda:self.call(donor,'/api/profile')[1]['donor']
+  self.assertEqual(self.call(admin,'/api/donors/gift-allowance','POST',{'donorId':d['id'],'category':gid,'total':1,'revision':profile()['revision']})[0],200)
   self.assertEqual(profile()['entitlements'][gid]['remaining'],1)
   request={'requestId':str(uuid.uuid4()),'category':gid,'itemId':iid,'fields':{}}
   self.assertEqual(self.call(donor,'/api/requests','POST',request)[0],400)

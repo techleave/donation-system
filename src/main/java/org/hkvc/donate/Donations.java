@@ -59,7 +59,7 @@ final class Donations {
         var categoryIds=new LinkedHashSet<String>(Validation.CATEGORIES);var content=store.one("SELECT published FROM site_content WHERE id=1");if(content!=null){var config=object(JSON.readValue((String)content.get("published"),Map.class));for(Object raw:list(config.get("categories"))){String category=string(object(raw),"id");if(Validation.validCategory(category))categoryIds.add(category);}}categoryIds.addAll(used.keySet());
         for(var f:store.all("SELECT category,SUM(quantity) AS quantity FROM reward_forfeitures WHERE donor_id=? GROUP BY category",id))used.merge((String)f.get("category"),((Number)f.get("quantity")).longValue(),Long::sum);
         for(String category:categoryIds){long earned=category.equals("ticket")?(points>=10000?2:1):units;
-            if(guidedCategory(category))earned=category.equals("card")?Math.min(1,qualifyingDonations):qualifyingDonations;if(category.equals("gifta94a1d5bd0014b7fa00ebe992bf7016c")){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}if(!category.equals("ticket")&&!eligible)earned=0;long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"redeemed",redeemedCounts.getOrDefault(category,0L),"remaining",Math.max(0,earned-redeemed)));}
+            if(guidedCategory(category))earned=category.equals("card")?Math.min(1,qualifyingDonations):qualifyingDonations;if(manualCategory(category)){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}if(guidedCategory(category)&&!eligible)earned=0;long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"redeemed",redeemedCounts.getOrDefault(category,0L),"remaining",Math.max(0,earned-redeemed)));}
         return map("donorType",monthly?"monthly":"one_off","benefitEligible",eligible,"benefitLogic",eligible?2:1,"benefitChoices",choices(id),"qualifyingDonations",qualifyingDonations,"cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
     }
     static String donorType(Object raw){String type=raw==null?"one_off":String.valueOf(raw);Validation.require(List.of("one_off","monthly").contains(type),"Invalid donor type");return type;}
@@ -87,6 +87,7 @@ final class Donations {
         store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",now,donorId);
     }
     static boolean guidedCategory(String category){return List.of("tree","airport","card","gift66e7d1f75cda4ddd93ef092ecfa59178").contains(category);}
+    static boolean manualCategory(String category){return Validation.validCategory(category)&&!guidedCategory(category)&&!category.equals("ticket");}
     void reserve(Object donorId,String category,int quantity)throws Exception{
         var summary=summary(donorId);var reward=object(object(summary.get("entitlements")).get(category));
         if(((Number)reward.get("remaining")).longValue()<quantity)throw new Failure(409,"此項權益剩餘次數不足 / No remaining allowance for this reward. Reload your profile.");

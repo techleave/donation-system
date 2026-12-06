@@ -30,11 +30,11 @@ class LeafTests(SystemTests):
   for f in cfg['fields']['airport']:
    if f.get('required'):fields[f['key']]=(f.get('options') or [{'en':'test'}])[0]['en'] if f['type']=='select' else 'test'
   self.assertEqual(self.call(donor,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'airport','quantity':1,'all':False})[0],200)
-  req={'requestId':str(uuid.uuid4()),'category':'airport','itemId':item['id'],'fields':fields}
+  req={'requestId':str(uuid.uuid4()),'category':'airport','itemId':item['id'],'fields':{**fields,'stAccountName':'Leaf Test ST','stQuantity':'3'}}
   st,res=self.call(donor,'/api/requests','POST',req);self.assertEqual(st,201,res);self.assertEqual(res['donor']['entitlements']['airport']['redeemed'],0);self.assertEqual(res['fields']['quantity']['value'],'3');self.assertEqual(res['fields']['stPoints']['value'],'3000');self.assertEqual(res['donor']['entitlements']['airport']['remaining'],0)
   self.assertEqual(self.call(donor,'/api/requests','POST',req)[0],200)
   self.assertEqual(self.call(donor,'/api/requests','POST',dict(req,requestId=str(uuid.uuid4())))[0],409)
-  self.assertEqual(self.call(admin,'/api/requests','PATCH',{'id':req['requestId'],'status':'complete'})[0],200)
+  self.assertEqual(self.upload(admin,'/api/st-fulfilments',{'requestId':req['requestId'],'revision':'0'},b'%PDF-1.4\n%%EOF',name='receipt.pdf')[0],200)
   d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],3)
   d=self.call(donor,'/api/profile')[1]['donor'];self.assertEqual(d['entitlements']['airport']['redeemed'],3);self.assertEqual(d['entitlements']['airport']['remaining'],0)
   self.stop();self.start();self.assertEqual(self.call(donor,'/api/profile')[1]['donor']['entitlements']['airport']['redeemed'],3)

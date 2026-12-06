@@ -1,0 +1,16 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const portal=fs.readFileSync('lib/portal.html','utf8'),admin=fs.readFileSync('lib/admin.html','utf8');
+const line=(s,name)=>s.split('\n').find(l=>l.startsWith('function '+name+'('));
+const leaf='gift66e7d1f75cda4ddd93ef092ecfa59178',gift='gifta94a1d5bd0014b7fa00ebe992bf7016c';
+const c={state:{lang:'zh',drafts:{},view:'airport'},ADMIN_MODE:false,GUIDED_CATEGORIES:['tree','airport','card',leaf],ownProfileStatus:'ready',ownProfile:{stRedemptions:[]},config:{items:[{category:'airport',enabled:true,id:'airport-1'}],fields:{airport:[]}},allowance:()=>({remaining:3}),allowanceText:()=>'',t:x=>x,esc:x=>String(x??''),field:()=>'',stRecords:()=>'',preserve:()=>{},render:()=>{},benefitEligible:()=>false};vm.createContext(c);
+vm.runInContext(['rewardVisible','stReward','nextStStep','stBack'].map(n=>line(portal,n)).join('\n'),c);
+const run=x=>vm.runInContext(x,c);
+assert(run('rewardVisible({enabled:true,id:"'+gift+'"})'));assert(!run('rewardVisible({enabled:true,id:"tree"})'));assert(!run('rewardVisible({enabled:false,id:"'+gift+'"})'));
+let html=run('stReward()');assert(html.includes('3,000'));assert(!html.includes('id="st-account"'));
+c.state.drafts.airport={stStage:'0',stQuantity:'3',rewardId:'airport-1'};c.form={reportValidity:()=>true};run('nextStStep(form)');assert.equal(c.state.drafts.airport.stStage,'1');
+html=run('stReward()');assert(html.includes('https://web.mysmarttraveller.com/signup?language=en&amp;'));assert(html.includes('target="_blank"'));assert(!html.includes('id="st-account"'));
+run('nextStStep(form)');html=run('stReward()');assert(html.includes('id="st-account" name="stAccountName" required maxlength="150"'));assert(html.includes('sendRequest(this)'));assert(html.includes('name="stQuantity" value="3"'));
+c.state.drafts.airport.stAccountName='Member';run('stBack()');assert.equal(c.state.drafts.airport.stStage,'1');assert.equal(c.state.drafts.airport.stAccountName,'Member');
+c.state.lang='en';html=run('stReward()');assert(html.includes('Create your Smart Traveller account'));
+const a={lang:'en',LEAF_CATEGORY:leaf,dl:(_,en)=>en,reviewLabel:x=>x,l:x=>x};vm.createContext(a);vm.runInContext(line(admin,'reviewControl'),a);a.row={id:'test',category:'airport',status:'pending'};html=vm.runInContext('reviewControl(row)',a);assert(html.includes('manageST'));assert(!html.includes('<select'));
+console.log('ST registration/account/submission steps, private fulfilment UI, and independent gift visibility passed.');
