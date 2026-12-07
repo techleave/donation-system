@@ -343,9 +343,9 @@ let syncing=false;async function syncContent(){if(syncing||!config)return;syncin
 window.addEventListener('message',e=>{if(ADMIN_MODE&&e.origin===location.origin&&e.source===$('#manager-editor')?.querySelector('iframe')?.contentWindow&&e.data?.type==='content-published')syncContent()});setInterval(()=>{if(!document.hidden)syncContent()},10000);window.addEventListener('focus',syncContent);window.addEventListener('focus',()=>{if(!ADMIN_MODE&&state.logged){loadOwnProfile();if(state.view==='tree')loadTreeAdoptions()}});document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!ADMIN_MODE&&state.logged){loadOwnProfile();if(state.view==='tree')loadTreeAdoptions()}});
 
 const GUIDED_CATEGORIES=['tree','airport','card','gift66e7d1f75cda4ddd93ef092ecfa59178'];
-let guidePhase='',guideCategory='',guideSkip='',guideBusy=false,guideError='',forfeitId=null;let guideSelections={},guideCommitted=new Set(),editingRequest=null,reuseBenefitPreferences=true;
+let guidePhase='',guideCategory='',guideSkip='',guideBusy=false,guideError='',forfeitId=null;let guideSelections={},guideCommitted=new Set(),editingRequest=null,reuseBenefitPreferences=true,guideOperationId=null;
 function guideOrder(){return config.categories.filter(c=>c.enabled&&!c.archived&&GUIDED_CATEGORIES.includes(c.id)).sort((a,b)=>a.order-b.order).map(c=>c.id)}
-function startGuide(){if(concertNotice||concertExtra||!benefitEligible()||!pendingGuideCategories().length)return;if(!ADMIN_MODE&&ownProfileStatus==='ready'&&!guidePhase){guideSelections={};guideCommitted.clear();reuseBenefitPreferences=true;guidePhase='intro'}}
+function startGuide(){if(concertNotice||concertExtra||!benefitEligible()||!pendingGuideCategories().length)return;if(!ADMIN_MODE&&ownProfileStatus==='ready'&&!guidePhase){guideSelections={};guideCommitted.clear();guideOperationId=null;reuseBenefitPreferences=true;guidePhase='intro'}}
 function closeGuide(){if(guideBusy)return;if(guidePhase!=='done'&&pendingGuideCategories().length){guideError=state.lang==='zh'?'請逐項確認要或不要，再完成提交。':'Please confirm Yes or No for each benefit, then submit.';render();return}guidePhase='';guideSelections={};guideCommitted.clear();guideCategory='';guideError='';render()}
 function advanceGuide(){guideSkip='';guideError='';forfeitId=null;guideCategory=pendingGuideCategories().find(c=>!guideSelections[c]&&!guideCommitted.has(c))||'';if(!guideCategory){guidePhase='review';state.view='home';render();return}guidePhase='redeem';state.view=guideCategory;seedPreference(guideCategory);render();if(guideCategory==='tree')loadTreeAdoptions()}
 function askGuideSkip(){askRewardForfeit(guideCategory)}
@@ -401,9 +401,54 @@ function seedPreference(cat){if(!Object.keys(state.drafts[cat]||{}).length)state
 function preferenceHint(cat){if(editingRequest)return `<p class="preference-hint">${state.lang==='zh'?'正在修改待審核申請；保留原申請時間及兌換次數。':'Editing a pending request. Its original submission time and reserved quantity are retained.'}</p>`;const pref=ownProfile?.benefitChoices?.[cat];if(!pref||!reuseBenefitPreferences||guidePhase!=='redeem')return '';return `<p class="preference-hint">${state.lang==='zh'?'上次選擇：':'Previous choice: '}${pref.choice==='yes'?(state.lang==='zh'?'要':'Yes'):(state.lang==='zh'?'不要':'No')} · ${state.lang==='zh'?'已預填上次資料，請確認本次是否沿用。':'Previous details are prefilled. Please confirm your choice for this donation.'}</p>`}
 function rewardBack(){if(guidePhase==='redeem'){guideBack();return}if(editingRequest){editingRequest=null;nav('history');return}nav('home')}
 function guideBack(){if(guideBusy)return;preserve();const order=guideOrder(),i=order.indexOf(guideCategory),previous=guidePhase==='review'?order.filter(c=>guideSelections[c]&&!guideCommitted.has(c)).at(-1):order.slice(0,Math.max(0,i)).filter(c=>guideSelections[c]&&!guideCommitted.has(c)).at(-1);if(!previous){guidePhase='intro';render();return}guideEdit(previous)}
-function guideEdit(cat){if(guideBusy||guideCommitted.has(cat))return;const saved=guideSelections[cat];if(saved?.fields)state.drafts[cat]={...saved.fields};delete guideSelections[cat];guideCategory=cat;guidePhase='redeem';state.view=cat;seedPreference(cat);render()}
+function guideEdit(cat){if(guideBusy||guideCommitted.has(cat))return;guideOperationId=null;const saved=guideSelections[cat];if(saved?.fields)state.drafts[cat]={...saved.fields};delete guideSelections[cat];guideCategory=cat;guidePhase='redeem';state.view=cat;seedPreference(cat);render()}
 function guideReview(){const zh=state.lang==='zh';return `<span class="guide-kicker">${zh?'最後確認':'FINAL REVIEW'}</span><h1>${zh?'您的每一份心意，都已記下。':'Your choices, ready to confirm.'}</h1><p>${zh?'請確認四項禮遇；提交前可返回修改。':'Review all four benefits. You can go back and make changes before submitting.'}</p><div class="guide-review-list">${guideOrder().map(c=>{const v=guideSelections[c];return `<div><strong>${t(c)}</strong><span>${v?(v.choice==='yes'?(zh?'要':'Yes'):(zh?'不要':'No')):(zh?'已處理／無新增次數':'Already processed / no new allowance')}${v&&c==='airport'&&v.choice==='yes'?' · '+(Number(v.fields.stQuantity)*1000).toLocaleString()+' ST Points':''}</span>${v&&!guideCommitted.has(c)?`<button onclick="guideEdit('${c}')">${zh?'修改':'Edit'}</button>`:''}</div>`}).join('')}</div><p class="login-error" role="alert">${esc(guideError)}</p><div class="reward-submit-actions"><button class="primary" onclick="submitGuideChoices()" ${guideBusy?'disabled':''}>${guideBusy?(zh?'正在提交…':'Submitting…'):(zh?'確認全部選擇並提交':'Confirm all choices and submit')}</button><button class="reward-waive" onclick="guideBack()" ${guideBusy?'disabled':''}>← ${zh?'上一步':'Previous step'}</button></div>`}
-async function submitGuideChoices(){if(guideBusy)return;guideBusy=true;guideError='';render();try{for(const cat of guideOrder()){const v=guideSelections[cat];if(!v||guideCommitted.has(cat))continue;const no=v.choice==='no';const body=no?{requestId:v.requestId,category:cat,quantity:v.quantity,all:true}:{requestId:v.requestId,category:cat,fields:v.fields,itemId:v.itemId,addressAction:v.addressAction,addressBaseline:ownProfile?.address||v.addressBaseline};const r=await fetch(no?'/api/rewards/forfeit':'/api/requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),d=await r.json();if(!r.ok)throw new Error(interfaceError(d.error));ownProfile=d.donor;guideCommitted.add(cat);state.drafts[cat]={};delete requestIds[cat];}await loadOwnProfile();const left=pendingGuideCategories();if(left.length){guideSelections={};guideCommitted.clear();advanceGuide()}else{guidePhase='done';state.view='home';render();loadTreeAdoptions()}}catch(e){guideError=interfaceError(e.message);await loadOwnProfile();render()}finally{guideBusy=false;render()}}
+async function submitGuideChoices() {
+  if (guideBusy) return;
+  guideBusy = true;
+  guideError = '';
+  guideOperationId ??= crypto.randomUUID();
+  render();
+  try {
+    const selections = guideOrder().filter(category => guideSelections[category]).map(category => {
+      const choice = guideSelections[category];
+      return {category, choice: choice.choice, requestId: choice.requestId,
+        quantity: choice.quantity, fields: choice.fields, itemId: choice.itemId,
+        addressAction: choice.addressAction, addressBaseline: choice.addressBaseline};
+    });
+    const response = await fetch('/api/benefits/confirm', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({operationId: guideOperationId, selections})
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      if (response.status === 409) {
+        await loadOwnProfile();
+        guideSelections = {};
+        guideCommitted.clear();
+        guideOperationId = null;
+        guidePhase = pendingGuideCategories().length ? 'intro' : 'done';
+      }
+      throw new Error(interfaceError(result.error));
+    }
+    ownProfile = result.donor;
+    for (const category of guideOrder()) {
+      state.drafts[category] = {};
+      delete requestIds[category];
+    }
+    guideOperationId = null;
+    guidePhase = 'done';
+    state.view = 'home';
+    loadTreeAdoptions();
+  } catch (error) {
+    guideError = interfaceError(error.message);
+  } finally {
+    guideBusy = false;
+    render();
+  }
+}
+
+
 function editPendingRequest(id){const r=state.requests.find(x=>x.id===id);if(!r||r.status!=='pending')return;editingRequest={...r,category:r.category||r.type};guidePhase='';state.view=editingRequest.category;state.drafts[state.view]=rawPreference(state.view,r.fields);if(state.view==='airport'){state.drafts.airport.stStage='2';state.drafts.airport.stQuantity=String(requestQuantity(editingRequest))}delete requestIds[state.view];render()}
 function declinePendingRequest(id){const r=editingRequest?.id===id?editingRequest:state.requests.find(x=>x.id===id);if(!r||r.status!=='pending')return;pendingWaiver={kind:'request',category:r.category||r.type,label:t(r.category||r.type),quantity:requestQuantity({...r,category:r.category||r.type}),id:crypto.randomUUID(),request:r,error:''};render()}
 

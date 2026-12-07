@@ -1,10 +1,19 @@
 package org.hkvc.donate;
-import java.util.Map;
+
 import static org.hkvc.donate.Application.*;
+
+import java.util.Map;
+
 /** Reviewed Hong Kong Chinese and British English interface copy. Gift content is retained. */
 final class InterfaceCopy {
-    static final Map<String,Object> COPY;
-    static {try {COPY=object(JSON.readValue("""
+  static final Map<String, Object> COPY;
+
+  static {
+    try {
+      COPY =
+          object(
+              JSON.readValue(
+                  """
 {
   "zh": {
     "tag": "捐款者專屬禮遇",
@@ -223,14 +232,29 @@ final class InterfaceCopy {
     "submissionNote": "Submitting your request reserves this benefit for review. Your other benefits are unaffected."
   }
 }
-""",Map.class));}catch(Exception e){throw new ExceptionInInitializerError(e);}}
-    static void apply(Map<String,Object> config){
-        for(String lang:java.util.List.of("zh","en"))object(object(config.get("copy")).get(lang)).putAll(object(COPY.get(lang)));
-        var all=object(config.get("fields"));
-        for(Object raw:all.values())for(Object entry:list(raw)){
-            var f=object(entry);var label=object(f.get("label"));
-            if("是否定制".equals(label.get("zh"))||"是否訂製".equals(label.get("zh"))){label.put("zh","是否加入訂製內容？");label.put("en","Would you like to personalise your card?");}
-            if("定制文字".equals(label.get("zh"))||"訂製文字".equals(label.get("zh"))){label.put("zh","訂製文字");label.put("en","Personalised message");}
-        }
+""",
+                  Map.class));
+    } catch (Exception e) {
+      throw new ExceptionInInitializerError(e);
     }
+  }
+
+  static void apply(Map<String, Object> config) {
+    for (String lang : java.util.List.of("zh", "en"))
+      object(object(config.get("copy")).get(lang)).putAll(object(COPY.get(lang)));
+    var all = object(config.get("fields"));
+    for (Object raw : all.values())
+      for (Object entry : list(raw)) {
+        var f = object(entry);
+        var label = object(f.get("label"));
+        if ("是否定制".equals(label.get("zh")) || "是否訂製".equals(label.get("zh"))) {
+          label.put("zh", "是否加入訂製內容？");
+          label.put("en", "Would you like to personalise your card?");
+        }
+        if ("定制文字".equals(label.get("zh")) || "訂製文字".equals(label.get("zh"))) {
+          label.put("zh", "訂製文字");
+          label.put("en", "Personalised message");
+        }
+      }
+  }
 }

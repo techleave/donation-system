@@ -1,87 +1,67 @@
-# donate system demo
+# HKVC Donation Management System
 
-Full donor rewards system with a **Java 17 backend**, a bilingual donor/admin website, HTTP APIs, authenticated sessions, a SQLite database, and persistent image storage. Source is maintained in `techleave/donation-system`; the JVM, database and uploaded images run on Railway.
+Bilingual donor and administration portals for HKVC / HKICF. Java 17 provides the HTTP server, authentication and business rules. SQLite and uploaded files are stored on the Railway persistent volume.
 
-## Architecture
+## Structure
 
-- `src/main/java/org/hkvc/donate/Application.java`: HTTP controllers, donor profiles, CMS, rewards, CSV import, images and submission history.
-- `Auth.java`: server-side admin/donor roles, scrypt password hashes, login rate limit and revocable sessions.
-- `Store.java`: JDBC database, migrations, transactions and atomic uploaded-file writes.
-- `Validation.java`: donor, reward, CMS and CSV input validation.
-- `lib/portal.html` and `lib/admin.html`: browser views served by the Java application. HTML/JavaScript are the website interface, not the database or backend.
-- `public/`: campaign images and logos.
+- `Application.java`: routes, profile management and validated reward submission services.
+- `BenefitConfirmation.java`: complete benefit confirmation, atomic writes and retry protection.
+- `Donations.java`: donation accounting, rolling monthly eligibility and entitlement history.
+- `DonorImport.java`: Excel / CSV preview and import with duplicate-upload protection.
+- `Auth.java`: administrator / donor roles, scrypt password hashes and independent tab sessions.
+- `Store.java`: database migrations, transactions, savepoints and file storage.
+- `Concerts.java`, `StRedemptions.java`, `TreeAdoptions.java`: independent concert rules, ST evidence and individual tree links.
+- `Memberships.java`: permanent `HKVC` + 10-digit membership identifiers and sponsor publication.
+- `lib/portal.html`, `lib/admin.html`: Traditional Chinese / English views.
+- `public/`: campaign assets. Third-party source notices remain with their respective files.
 
-The app **does not run Node.js**. Maven creates a single executable Java JAR, including the views and static assets. Docker builds and starts that JAR.
+## Donation rules
 
-## Railway deployment
+- **One Off Donor:** each individual payment grants one core allowance per full HK$5,000. Smaller payments are not combined.
+- **Monthly Donor:** unconsumed contributions accumulate within a rolling 12 months. Each completed HK$5,000 is counted once; expired unconsumed contributions cannot combine with a later payment. Already-issued benefits and historical records are retained.
+- Tree and ST allowances are independent. One ST allowance provides 1,000 ST Points; the server calculates the total and validates the registered account name.
+- Certificates are limited to one per donor. Leaf size and production are confirmed by the team; the donor interface does not display a leaf quantity.
+- New core benefits require explicit Yes / No confirmation. Previous choices and form details are suggestions only. The final confirmation commits the complete available core-benefit set in one transaction.
+- Pending requests can be edited without consuming another allowance. Declining a pending request does not restore the allowance; the decline time is retained.
+- Concerts use administrator-defined donation bands and publication settings. Additional gifts use administrator-assigned quantities. Sponsor cards are display-only until offers are supplied; membership identification is not merchant discount validation.
 
-Project: `donate system demo` (`c752a01e-f99a-47f8-a101-5a616f000ef7`). Service: `donate-system-demo` (`18406847-ad2d-425e-9378-ab71e3d77384`). Production environment: `41dd874a-d00e-4bb4-8cdc-c11eff1390a7`.
+The import template records **this payment**, not a replacement cumulative total. Blank profile cells preserve existing details. Re-uploading the same import does not add money again. Only the latest original donation may be corrected. Earlier entries, corrections, redemptions and declines remain recorded. Monetary values use integer minor units internally.
 
-GitHub source: `techleave/donation-system`, branch `main`. Start command: `java -XX:MaxRAMPercentage=70 -jar /app/donation-system.jar`. Healthcheck: `/health`.
+## Deployment
 
-Mount the persistent Railway volume at `/data`, set `DATA_DIR=/data`, and keep **one replica**. The database is `/data/donate.sqlite`, and uploaded images are `/data/objects`. Data survives restarts and code redeployments. This is a volume-backed SQLite database, not a separate PostgreSQL service. Do not remove the volume or database to update the website.
+Repository: `techleave/donation-system`, branch `main`.
 
-Required environment variables:
+Railway project: `c752a01e-f99a-47f8-a101-5a616f000ef7`; service: `18406847-ad2d-425e-9378-ab71e3d77384`; production environment: `41dd874a-d00e-4bb4-8cdc-c11eff1390a7`.
 
-| Variable | Meaning |
+Build with JDK 17+ and Maven 3.9+: `mvn -B package`. Start with `java -XX:MaxRAMPercentage=70 -jar target/donation-system.jar`. Docker builds and runs the executable JAR. Health endpoint: `/health`.
+
+| Variable | Purpose |
 | --- | --- |
-| `PORT` | HTTP listening port, normally `8080` |
-| `DATA_DIR` | Persistent data directory, `/data` on Railway |
-| `PUBLIC_URL` | Exact public HTTPS origin, used for origin checks and secure cookies |
-| `ADMIN_EMAIL` | Administrator email |
-| `INITIAL_ADMIN_PASSWORD` | Strong initial password, at least 12 characters; used only if there is no existing admin |
+| `PORT` | HTTP port, normally 8080 |
+| `DATA_DIR` | Persistent directory, `/data` on Railway |
+| `PUBLIC_URL` | Exact public HTTPS origin for origin validation and secure cookies |
+| `ADMIN_EMAIL` | Initial administrator email |
+| `INITIAL_ADMIN_PASSWORD` | Initial administrator password, used only when no administrator exists |
 
-Secrets belong in Railway variables; never commit `.env`, passwords or database files. Existing Railway SQLite tables, uploaded images, session tokens and scrypt passwords from the previous Node version are reused. Migrations are applied once; upgrading does not reset accounts or data.
+Run one replica with the persistent volume mounted at `/data`. The database is `/data/donate.sqlite`; uploaded files are under `/data/objects`. Do not remove the volume when updating code. Keep credentials, runtime databases, backups and uploaded personal data out of source control. Existing credentials and donor records survive migrations and restarts.
 
-## Features
+## Verification
 
-- Donor sign-in, own profile, points ledger, four reward cards and persistent submission history. Users can see only their own profile, photos, points and requests.
-- Admin interface, all donor/request management, CSV preview/import, PNG/JPG donor photos, dated point credits, cover images and editable/publishable bilingual website configuration.
-- Each reward has its own donation-based allowance. Atomic transactions and operation identifiers prevent duplicate redemptions on retries.
-- Revision checks protect concurrent profile/CMS edits. Input validation, prepared SQL, same-origin write checks, HttpOnly cookies and session revocation protect data access.
-- An admin can create/reset a donor login from the donor profile; the temporary password is displayed once. Email delivery and the existing password/PIN screen remain unimplemented, as requested for the earlier UI preview.
+After building, run the relevant isolated suites:
 
-The administrator-only `/api/admin/import-site-data` endpoint imports the original Sites donor profiles, point ledger and requests with original identifiers, timestamps and balances. It checks for conflicts, backs up the Railway database, imports in one transaction and records an idempotency receipt. A repeated identical snapshot is a no-op; a changed snapshot is rejected for review. Runtime data and backups stay on Railway and are never committed to GitHub. ChatGPT user identities cannot become independent email/password credentials: provision donor logins through Donors Management. The current published original-site configuration matches the bundled website configuration.
+```sh
+python3 tests/audit_regressions.py
+python3 tests/donor_experience.py
+python3 tests/latest_donation_benefits.py
+python3 tests/single_donation_allowances.py
+python3 tests/automatic_waiver_habits.py
+python3 tests/st_and_manual_rewards.py
+python3 tests/concerts.py
+python3 tests/tab_sessions.py
+python3 tests/login_portals.py
+node tests/donor_logic_ui.js
+node tests/st_reward_ui.js
+node tests/interface_rendering.js
+```
 
-## Local development and verification
-
-Install JDK 17+ and Maven 3.9+. Run `mvn -B package`, configure environment variables (see `.env.example`), then run `java -jar target/donation-system.jar`.
-
-Run `python3 tests/integration.py` after building. The test starts a real JVM with an isolated temporary database, verifies compatibility with the previous Node database/password format, checks permissions, CSV, photos/covers, CMS publishing, retry/concurrency protection, request history, account reset and persistence across a JVM restart. It does not access production data.
-
-
-## Donation allowances
-
-Donations are recorded in HKD, to two decimal places. The displayed cumulative
-points are `floor(cumulative HKD / 5000) * 1000`; they are not a shared spendable
-balance. Airport lounge visits, melody cards and trees each earn one independent
-allowance per HK$5,000. Tickets earn one allowance from HK$5,000 and two in total
-from HK$50,000 (no further automatic ticket increases). Thresholds do not reset
-monthly. Pending and completed requests both count as used; completion does not
-consume another allowance. Every card request is one card, every airport/ticket
-request one allowance, and tree quantity uses that many tree allowances.
-
-Donors Management → Import CSV → CSV template includes:
-`Prefix,English Full Name,Chinese Full Name,Phone,Email,Cumulative Donation,Donation Date`.
-The donation column is the **cumulative total**, not a new monthly payment. Emails
-match existing donors; photos, logins and request history stay linked. Equal
-amounts do not create donations again. Lower snapshots are reported and skipped,
-so an old file cannot reduce the total. A CSV without donation columns still
-imports profile details only. Dates accept YYYY-MM-DD or DD/MM/YYYY. Use UTF-8;
-quote amounts containing thousands separators. Import validates the entire file
-before an atomic write and previews donation changes and skipped lower totals.
-
-Click a donor's cumulative points to view all four earned/used/remaining counts,
-donation dates, dated total changes and to record/correct the cumulative total.
-Corrections require the current profile revision; reduced totals keep all
-redemption history and clamp available allowances at zero. Submitted requests
-are checked and recorded in one transaction; repeated request IDs cannot consume
-another allowance, and concurrent requests cannot over-redeem.
-
-On first startup after this update, the app creates a SQLite backup named
-`before-donation-entitlements-*.sqlite` on the persistent volume, then introduces
-separate donation accounting tables. Existing profiles, demo point ledgers and
-requests are retained. Legacy demo points are **not converted into money**.
-Historical requests linked to a donor count towards that donor's used allowances
-(tree quantity is read from its saved fields; other legacy requests count as one).
-Enter verified cumulative donation totals to activate donor allowances.
+`tests/donor_experience_ui.py` verifies the real browser flow using an isolated JVM and database; set `TEST_CHROMIUM` to a local Chromium executable. The suites do not mutate production data. Earlier migration fixtures retain compatibility coverage for the previous database and password formats.

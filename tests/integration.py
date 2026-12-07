@@ -178,7 +178,7 @@ class SystemTests(unittest.TestCase):
         admin = self.client()
         self.call(admin, "/api/auth/login", "POST", {"email": "admin@example.com", "password": PASSWORD})
         donor_id, entry_id = str(uuid.uuid4()), str(uuid.uuid4())
-        donor = dict(id=donor_id, prefix="Ms", english_name="Imported Donor", chinese_name="測試", phone="1234", email="imported@example.com", photo_key=None, user_id="old-chatgpt-user-id", revision=2, created_at="2026-10-11T12:00:00Z", updated_at="2026-10-11T13:00:00Z", points=2500)
+        donor = dict(id=donor_id, prefix="Ms", english_name="Imported Donor", chinese_name="測試", phone="1234", email="imported@example.com", photo_key=None, user_id="legacy-external-user-id", revision=2, created_at="2026-10-11T12:00:00Z", updated_at="2026-10-11T13:00:00Z", points=2500)
         entry = dict(id=entry_id, donor_id=donor_id, amount=2500, kind="add", created_at="2026-10-11T13:00:00Z", applied=1)
         payload = dict(sourceProjectId="appgprj_6abb452ba1388191badab398f5fb3b58", tables=dict(donors=[donor], donor_point_entries=[entry], reward_requests=[]))
         path = "/api/admin/import-site-data"

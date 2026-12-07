@@ -1,5 +1,5 @@
 """Full HK$5,000 steps per payment or monthly cumulative total; no production data."""
-import unittest,uuid
+import unittest,uuid,datetime
 from integration import SystemTests,PASSWORD
 class DonationStepTests(SystemTests):
  def test_steps(self):
@@ -18,7 +18,7 @@ class DonationStepTests(SystemTests):
     self.assertEqual(d['entitlements']['card']['earned'],min(1,earned));self.assertEqual(self.call(a,'/api/donors/import','POST',body)[1]['addedDonation'],0)
    # A new large payment grants two units; earlier category decline is retained as a preference without automatically declining new units.
    st,r=self.call(u,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'tree','quantity':earned,'all':True});self.assertEqual(st,200,r)
-   p=self.call(u,'/api/profile')[1]['donor'];body={'donorId':did,'entryId':str(uuid.uuid4()),'donationAmount':'10000','donationDate':'2026-12-08','revision':p['revision']}
+   p=self.call(u,'/api/profile')[1]['donor'];body={'donorId':did,'entryId':str(uuid.uuid4()),'donationAmount':'10000','donationDate':datetime.date.today().isoformat(),'revision':p['revision']}
    st,r=self.call(a,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['qualifyingDonations'],earned+2);self.assertEqual(r['donor']['entitlements']['tree']['remaining'],2);self.assertEqual(r['donor']['entitlements']['airport']['remaining'],earned+2)
    records=self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'];auto=[x for x in records if x['automatic']];self.assertEqual(len(auto),0)
    # Increasing that payment by another full step must not double-count the prior two steps.
