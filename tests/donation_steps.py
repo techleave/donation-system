@@ -16,13 +16,13 @@ class DonationStepTests(SystemTests):
     total+=amount;earned=new_earned;d=self.call(u,'/api/profile')[1]['donor'];self.assertEqual(d['cumulativeDonation'],total);self.assertEqual(d['qualifyingDonations'],earned)
     for cat in ['tree','airport']:self.assertEqual(d['entitlements'][cat]['remaining'],earned)
     self.assertEqual(d['entitlements']['card']['earned'],min(1,earned));self.assertEqual(self.call(a,'/api/donors/import','POST',body)[1]['addedDonation'],0)
-   # A new large payment grants two units; earlier category decline automatically waives those two only.
+   # A new large payment grants two units; earlier category decline is retained as a preference without automatically declining new units.
    st,r=self.call(u,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'tree','quantity':earned,'all':True});self.assertEqual(st,200,r)
    p=self.call(u,'/api/profile')[1]['donor'];body={'donorId':did,'entryId':str(uuid.uuid4()),'donationAmount':'10000','donationDate':'2026-12-08','revision':p['revision']}
-   st,r=self.call(a,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['qualifyingDonations'],earned+2);self.assertEqual(r['donor']['entitlements']['tree']['remaining'],0);self.assertEqual(r['donor']['entitlements']['airport']['remaining'],earned+2)
-   records=self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'];auto=[x for x in records if x['automatic']];self.assertEqual(len(auto),1);self.assertEqual(auto[0]['quantity'],2)
+   st,r=self.call(a,'/api/donors/donations','POST',body);self.assertEqual(st,200,r);self.assertEqual(r['donor']['qualifyingDonations'],earned+2);self.assertEqual(r['donor']['entitlements']['tree']['remaining'],2);self.assertEqual(r['donor']['entitlements']['airport']['remaining'],earned+2)
+   records=self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'];auto=[x for x in records if x['automatic']];self.assertEqual(len(auto),0)
    # Increasing that payment by another full step must not double-count the prior two steps.
-   st,r=self.call(a,'/api/donors/donations','PATCH',{'donorId':did,'entryId':body['entryId'],'operationId':str(uuid.uuid4()),'donationAmount':'15000','revision':r['donor']['revision']});self.assertEqual(st,200,r);self.assertEqual(r['donor']['qualifyingDonations'],earned+3);self.assertEqual(r['donor']['entitlements']['tree']['remaining'],1)
+   st,r=self.call(a,'/api/donors/donations','PATCH',{'donorId':did,'entryId':body['entryId'],'operationId':str(uuid.uuid4()),'donationAmount':'15000','revision':r['donor']['revision']});self.assertEqual(st,200,r);self.assertEqual(r['donor']['qualifyingDonations'],earned+3);self.assertEqual(r['donor']['entitlements']['tree']['remaining'],3)
    expected=r['donor'];self.stop();self.start();self.assertEqual(self.call(u,'/api/profile')[1]['donor'],expected)
   # New profiles starting with 10,000 get the same two units in preview and actual balance.
   csv='姓名,郵箱,本次捐款金額,捐款日期\nInitial Steps,initial-steps@example.com,10000,2026-12-01\n'

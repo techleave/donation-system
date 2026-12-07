@@ -22,7 +22,7 @@ final class Donations {
         store.exec("CREATE TABLE IF NOT EXISTS donation_reward_basis (entry_id TEXT PRIMARY KEY REFERENCES donation_entries(id) ON DELETE CASCADE,basis_minor INTEGER NOT NULL,highest_step INTEGER NOT NULL)");
         store.exec("CREATE TABLE IF NOT EXISTS donation_reward_grants (operation_id TEXT PRIMARY KEY REFERENCES donation_correction_history(id) ON DELETE CASCADE,donor_id TEXT NOT NULL REFERENCES donors(id) ON DELETE CASCADE,units INTEGER NOT NULL CHECK(units>0),created_at TEXT NOT NULL)");
         store.exec("CREATE TABLE IF NOT EXISTS reward_automatic_waivers (request_id TEXT PRIMARY KEY REFERENCES reward_requests(id) ON DELETE CASCADE,donation_entry_id TEXT NOT NULL REFERENCES donation_entries(id) ON DELETE CASCADE,preference_id TEXT NOT NULL REFERENCES reward_forfeitures(id),created_at TEXT NOT NULL)");
-        if(store.one("SELECT name FROM runtime_migrations WHERE name='donation-entitlements-v1'")!=null)return;
+        if(store.one("SELECT name FROM runtime_migrations WHERE name='donation-entitlements-v1'")!=null){initMonthlyWindow();return;}
         // Keep a recoverable copy before introducing the new accounting tables.
         var backup=store.root.resolve("before-donation-entitlements-"+UUID.randomUUID()+".sqlite");
         store.exec("VACUUM INTO '"+backup.toString().replace("'","''")+"'");
@@ -33,6 +33,31 @@ final class Donations {
             store.exec("CREATE INDEX IF NOT EXISTS reward_requests_donor ON reward_requests(donor_id)");
             store.update("INSERT INTO runtime_migrations VALUES ('donation-entitlements-v1',?)",Store.now());return null;
         });
+        initMonthlyWindow();
+    }
+    void initMonthlyWindow()throws Exception{
+        store.exec("CREATE TABLE IF NOT EXISTS monthly_window_carry (donor_id TEXT PRIMARY KEY REFERENCES donors(id) ON DELETE CASCADE,legacy_units INTEGER NOT NULL,replayed_units INTEGER NOT NULL)");
+        if(store.one("SELECT name FROM runtime_migrations WHERE name='monthly-window-12-v1'")!=null)return;
+        store.transaction(()->{for(var d:store.all("SELECT id FROM donors WHERE donor_type='monthly'")){
+            var id=d.get("id");long legacy=((Number)store.one("SELECT COALESCE(SUM(CASE WHEN e.source='manual-total-only' THEN 0 ELSE COALESCE(b.basis_minor,c.amount_minor,e.delta_minor) END),0) AS total FROM donation_entries e LEFT JOIN donation_reward_basis b ON b.entry_id=e.id LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction'",id).get("total")).longValue()/500000;
+            store.update("INSERT OR IGNORE INTO monthly_window_carry VALUES (?,?,?)",id,legacy,monthlyReplay(id,0,LocalDate.now(java.time.ZoneId.of("Asia/Hong_Kong"))));
+        }store.update("INSERT INTO runtime_migrations VALUES ('monthly-window-12-v1',?)",Store.now());return null;});
+    }
+    // Consume each HK$5,000 once. Unused money expires after 12 months; issued benefits never expire.
+    long monthlyReplay(Object id,long additional,LocalDate additionalDate)throws Exception{
+        var rows=store.all("SELECT COALESCE(b.basis_minor,c.amount_minor,e.delta_minor) AS amount,CASE WHEN length(e.donated_on)=10 THEN e.donated_on ELSE substr(e.created_at,1,10) END AS day FROM donation_entries e LEFT JOIN donation_reward_basis b ON b.entry_id=e.id LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id WHERE e.donor_id=? AND e.source NOT IN ('admin-correction','manual-total-only') ORDER BY day,e.created_at,e.rowid",id);
+        if(additional>0)rows.add(map("amount",additional,"day",additionalDate.toString()));
+        rows.sort(java.util.Comparator.comparing(r->String.valueOf(r.get("day"))));
+        var dates=new ArrayDeque<LocalDate>();var amounts=new ArrayDeque<Long>();long remainder=0,earned=0;
+        for(var r:rows){LocalDate day=LocalDate.parse(String.valueOf(r.get("day")));while(!dates.isEmpty()&&!dates.peekFirst().isAfter(day.minusMonths(12))){dates.removeFirst();remainder-=amounts.removeFirst();}
+            long amount=Math.max(0,((Number)r.get("amount")).longValue());if(amount==0)continue;dates.addLast(day);amounts.addLast(amount);remainder+=amount;long units=remainder/500000;earned+=units;long consume=units*500000;remainder-=consume;
+            while(consume>0){long first=amounts.removeFirst();if(first<=consume){dates.removeFirst();consume-=first;}else{amounts.addFirst(first-consume);consume=0;}}
+        }return earned;
+    }
+    Map<String,Object> templates(Object id)throws Exception{
+        var out=new LinkedHashMap<String,Object>();for(var r:store.all("SELECT category,fields FROM reward_requests WHERE donor_id=? AND status NOT IN ('cancelled','rejected') ORDER BY submitted_at,rowid",id)){
+            var fields=object(JSON.readValue((String)r.get("fields"),Map.class));if(fields.keySet().stream().anyMatch(k->!List.of("quantity","waiverMethod","donationAmount","donationDate","stPointsDeclined").contains(k)))out.put((String)r.get("category"),fields);
+        }return out;
     }
     static long money(Object value){
         try{String text=String.valueOf(value).trim();
@@ -65,13 +90,15 @@ final class Donations {
         for(var f:store.all("SELECT category,SUM(quantity) AS quantity FROM reward_forfeitures WHERE donor_id=? GROUP BY category",id))used.merge((String)f.get("category"),((Number)f.get("quantity")).longValue(),Long::sum);
         for(String category:categoryIds){long earned=category.equals("ticket")?(points>=10000?2:1):units;
             if(guidedCategory(category))earned=category.equals("card")?Math.min(1,qualifyingDonations):qualifyingDonations;if(manualCategory(category)){var grant=store.one("SELECT total FROM manual_reward_allowances WHERE donor_id=? AND category=?",id,category);earned=grant==null?0:((Number)grant.get("total")).longValue();}if(guidedCategory(category)&&!eligible)earned=0;long redeemed=used.getOrDefault(category,0L);rewards.put(category,map("earned",earned,"used",redeemed,"redeemed",redeemedCounts.getOrDefault(category,0L),"remaining",Math.max(0,earned-redeemed)));}
-        return map("benefitGrantVersion",grantUnits(id),"donorType",monthly?"monthly":"one_off","benefitEligible",eligible,"benefitLogic",eligible?2:1,"benefitChoices",choices(id),"qualifyingDonations",qualifyingDonations,"cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
+        return map("benefitGrantVersion",grantUnits(id),"donorType",monthly?"monthly":"one_off","benefitEligible",eligible,"benefitLogic",eligible?2:1,"benefitChoices",choices(id),"benefitTemplates",templates(id),"qualifyingDonations",qualifyingDonations,"cumulativeDonation",BigDecimal.valueOf(total,2),"cumulativePoints",points,"awardedPoints",awarded,"entitlements",rewards);
     }
     static String donorType(Object raw){String type=raw==null?"one_off":String.valueOf(raw);Validation.require(List.of("one_off","monthly").contains(type),"Invalid donor type");return type;}
     boolean monthly(Object id)throws Exception{var row=store.one("SELECT donor_type FROM donors WHERE id=?",id);return row!=null&&"monthly".equals(row.get("donor_type"));}
     long grantUnits(Object id)throws Exception{return ((Number)store.one("SELECT COALESCE(SUM(units),0) AS units FROM donation_reward_grants WHERE donor_id=?",id).get("units")).longValue();}
     // Keep historical total-only entries excluded; new donations follow the existing eligibility rules.
-    long qualifyingUnits(Object id,boolean monthly,long additional)throws Exception{
+    long qualifyingUnits(Object id,boolean monthly,long additional)throws Exception{return qualifyingUnits(id,monthly,additional,LocalDate.now(java.time.ZoneId.of("Asia/Hong_Kong")).toString());}
+    long qualifyingUnits(Object id,boolean monthly,long additional,String date)throws Exception{
+        if(monthly){long units=monthlyReplay(id,additional,date==null||date.isBlank()?LocalDate.now(java.time.ZoneId.of("Asia/Hong_Kong")):LocalDate.parse(date));var carry=store.one("SELECT * FROM monthly_window_carry WHERE donor_id=?",id);if(carry!=null)units=((Number)carry.get("legacy_units")).longValue()+Math.max(0,units-((Number)carry.get("replayed_units")).longValue());return units+grantUnits(id);}
         var row=store.one("SELECT COALESCE(SUM(CASE WHEN e.source='manual-total-only' THEN 0 ELSE COALESCE(b.basis_minor,c.amount_minor,e.delta_minor) END),0) AS basis,COALESCE(SUM(CASE WHEN e.source<>'manual-total-only' THEN MAX(0,COALESCE(b.basis_minor,c.amount_minor,e.delta_minor))/500000 ELSE 0 END),0) AS count FROM donation_entries e LEFT JOIN donation_entry_corrections c ON c.entry_id=e.id LEFT JOIN donation_reward_basis b ON b.entry_id=e.id WHERE e.donor_id=? AND e.source<>'admin-correction'",id);
         return (monthly?Math.max(0,((Number)row.get("basis")).longValue()+additional)/500000:((Number)row.get("count")).longValue()+Math.max(0,additional)/500000)+grantUnits(id);
     }
@@ -119,27 +146,11 @@ final class Donations {
         long before=total(donorId);
         if(amount==before)return false;
         if(amount<before&&!allowDecrease)return false;
-        var beforeRewards=object(summary(donorId).get("entitlements"));
         store.update("INSERT INTO donation_entries VALUES (?,?,?,?,?,?,?,?)",id,donorId,amount,amount-before,amount,date,Store.now(),source);
         store.update("INSERT INTO donation_balances VALUES (?,?) ON CONFLICT(donor_id) DO UPDATE SET total_minor=excluded.total_minor",donorId,amount);
         recalculateTotal(donorId);
-        if(List.of("manual-habit","spreadsheet-import").contains(source))applyWaiverHabit(id,donorId,beforeRewards);
+        // New benefits require an explicit choice; historical preferences only prefill the form.
         store.update("UPDATE donors SET revision=revision+1,updated_at=? WHERE id=?",Store.now(),donorId);return true;
-    }
-    // Apply the donor's own historical decline per category, only to newly available allowances.
-    void applyWaiverHabit(String entryId,String donorId,Map<String,Object> before)throws Exception{
-        var after=object(summary(donorId).get("entitlements"));var entry=store.one("SELECT delta_minor,donated_on FROM donation_entries WHERE id=?",entryId);var donor=store.one("SELECT english_name,chinese_name,email FROM donors WHERE id=?",donorId);
-        for(String category:List.of("tree","airport","card","gift66e7d1f75cda4ddd93ef092ecfa59178")){
-            var preference=store.one("SELECT f.id FROM reward_forfeitures f LEFT JOIN reward_automatic_waivers a ON a.request_id=f.id WHERE f.donor_id=? AND f.category=? AND a.request_id IS NULL ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1",donorId,category);
-            if(preference==null||!(after.get(category) instanceof Map))continue;var old=object(before.get(category));var current=object(after.get(category));long newlyEarned=Math.max(0,((Number)current.get("earned")).longValue()-((Number)old.getOrDefault("earned",0)).longValue());long qty=Math.min(newlyEarned,((Number)current.get("remaining")).longValue());if(qty<1)continue;
-            String id=UUID.nameUUIDFromBytes(("automatic-waiver-v1:"+entryId+":"+category).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString(),now=Store.now();
-            if(store.one("SELECT request_id FROM reward_automatic_waivers WHERE request_id=?",id)!=null)continue;
-            var fields=map("quantity",field("放棄次數","Forfeited allowances",String.valueOf(qty)),"waiverMethod",field("放棄方式","Waiver method",map("zh","按過往放棄記錄自動放棄新增權益","en","New allowances automatically declined based on previous waiver history")),"donationAmount",field("本次新增捐款（HKD）","New donation (HKD)",BigDecimal.valueOf(((Number)entry.get("delta_minor")).longValue(),2).toPlainString()),"donationDate",field("捐款日期","Donation date",entry.get("donated_on")));
-            if(category.equals("airport"))fields.put("stPointsDeclined",field("自動放棄 ST 積分","ST Points automatically declined",String.valueOf(qty*1000)));
-            store.update("INSERT INTO reward_forfeitures VALUES (?,?,?,?,?)",id,donorId,category,qty,now);
-            store.update("INSERT INTO reward_requests (id,receipt,name,email,category,donor_id,fields,submitted_at,status,benefit_version) VALUES (?,?,?,?,?,?,?,?,'forfeited',?)",id,UUID.randomUUID().toString(),string(donor,"english_name").isBlank()?donor.get("chinese_name"):donor.get("english_name"),donor.get("email"),category,donorId,JSON.writeValueAsString(fields),now,grantUnits(donorId));
-            store.update("INSERT INTO reward_automatic_waivers VALUES (?,?,?,?)",id,entryId,preference.get("id"),now);
-        }
     }
     static List<Map<String,Object>> csv(String text){
         var rows=Validation.donorCsv(text);var raw=Validation.csv(text);var headers=raw.get(0);

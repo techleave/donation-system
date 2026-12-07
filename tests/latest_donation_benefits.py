@@ -33,16 +33,16 @@ class LatestDonationTests(SystemTests):
   def add(amount):
    id=str(uuid.uuid4());rev=profile()['revision'];body={'donorId':did,'entryId':id,'donationAmount':str(amount),'donationDate':'2026-12-06','revision':rev}
    code,r=self.call(a,'/api/donors/donations','POST',body);self.assertEqual(code,200,r);self.assertEqual(self.call(a,'/api/donors/donations','POST',body)[0],200);return id
-  newer=add(5000);self.assertEqual(profile()['cumulativeDonation'],20000);self.assertEqual(profile()['entitlements']['tree']['remaining'],2)
+  newer=add(5000);self.assertEqual(profile()['cumulativeDonation'],20000);self.assertEqual(profile()['entitlements']['tree']['remaining'],3)
   self.assertEqual(edit(original,20000)[0],409)
   self.assertEqual([r['id'] for r in entries() if r['canCorrect']],[newer])
   # Historical retries still succeed without granting again after a newer donation was added.
   self.assertEqual(edit(original,10000,op,rev)[0],200);self.assertEqual(profile()['cumulativeDonation'],20000)
-  self.assertEqual(edit(newer,10000)[0],200);self.assertEqual(profile()['cumulativeDonation'],25000);self.assertEqual(profile()['entitlements']['tree']['remaining'],3)
-  last=add(4999);self.assertEqual(profile()['cumulativeDonation'],29999);self.assertEqual(profile()['entitlements']['tree']['remaining'],3)
-  self.assertEqual(edit(last,5000)[0],200);self.assertEqual(profile()['cumulativeDonation'],30000);self.assertEqual(profile()['entitlements']['tree']['remaining'],4)
+  self.assertEqual(edit(newer,10000)[0],200);self.assertEqual(profile()['cumulativeDonation'],25000);self.assertEqual(profile()['entitlements']['tree']['remaining'],4)
+  last=add(4999);self.assertEqual(profile()['cumulativeDonation'],29999);self.assertEqual(profile()['entitlements']['tree']['remaining'],4)
+  self.assertEqual(edit(last,5000)[0],200);self.assertEqual(profile()['cumulativeDonation'],30000);self.assertEqual(profile()['entitlements']['tree']['remaining'],5)
   # New post-grant choices record the current version, while keeping old waiver dates.
-  code,r=self.call(u,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'tree','quantity':4,'all':True});self.assertEqual(code,200,r)
+  code,r=self.call(u,'/api/rewards/forfeit','POST',{'requestId':str(uuid.uuid4()),'category':'tree','quantity':5,'all':True});self.assertEqual(code,200,r)
   self.assertEqual(profile()['benefitChoices']['tree']['grantVersion'],profile()['benefitGrantVersion'])
   self.assertTrue(all(w in self.call(a,'/api/donors/forfeitures?id='+did)[1]['records'] for w in waivers))
   self.assertEqual(self.call(u,'/api/donors/donations','PATCH',{'donorId':did,'entryId':last,'operationId':str(uuid.uuid4()),'donationAmount':10000,'revision':profile()['revision']})[0],403)
