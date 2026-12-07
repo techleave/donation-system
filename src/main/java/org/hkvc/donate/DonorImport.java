@@ -52,7 +52,7 @@ final class DonorImport {
    long after=before+(repeated?0:initial);Validation.require(after<=100000000000L,"Cumulative donation exceeds limit at row "+(r+1));
    String rawType=cell(row,donorTypeColumn),donorType=rawType.isBlank()?(old==null?"one_off":string(old,"donor_type")):switch(rawType.toLowerCase(Locale.ROOT)){case "月捐","monthly"->"monthly";case "非月捐","單次","一次性","one_off","one-off"->"one_off";default->throw new Failure(400,"Invalid donor type at row "+(r+1));};
    long beforeAllowances=old==null?0:((Number)app.donations.summary(old.get("id")).get("qualifyingDonations")).longValue();
-   long afterAllowances=old==null?(initial>=500000?(donorType.equals("monthly")?initial/500000:1):0):app.donations.qualifyingUnits(old.get("id"),donorType.equals("monthly"),repeated?0:initial);
+   long afterAllowances=old==null?initial/500000:app.donations.qualifyingUnits(old.get("id"),donorType.equals("monthly"),repeated?0:initial);
    long addedAllowances=Math.max(0,afterAllowances-beforeAllowances);
    long cardUsed=old==null?0:((Number)object(object(app.donations.summary(old.get("id")).get("entitlements")).get("card")).get("used")).longValue();
    long newCardAllowance=Math.max(0,Math.max(0,Math.min(1,afterAllowances)-cardUsed)-Math.max(0,Math.min(1,beforeAllowances)-cardUsed));
